@@ -1,4 +1,5 @@
 import * as maplibregl from 'maplibre-gl';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import type { GeoJSONSource, StyleSpecification } from 'maplibre-gl';
 import type { Feature, FeatureCollection, Point } from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -94,6 +95,9 @@ const style: StyleSpecification = {
     ],
     terrain: { source: 'terrain', exaggeration: 1.5 },
 };
+
+// MapLibre derives its worker URL at runtime, which Vite can't see; ship a bundled copy instead.
+maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 const map = new maplibregl.Map({
     container: 'map',
