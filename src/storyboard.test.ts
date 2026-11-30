@@ -49,6 +49,20 @@ describe('buildStoryboard', () => {
         expect(text).not.toContain('How we got to');
     });
 
+    it('closes on the line question, credits and an end screen, winking only at the claimed count', () => {
+        const titles = (scenes: ReturnType<typeof buildStoryboard>) =>
+            scenes.map((s) => (s.kind === 'title' ? `${s.heading} ${s.sub}` : '')).join(' | ');
+        const nick = { nickname: 'The Land of a Thousand Hills', claimedCount: 1000 };
+        const match = buildStoryboard({ ...input(1000, nick), threshold: 73 });
+        expect(titles(match)).toContain('A thousand hills, give or take a definition.');
+        expect(titles(match)).toContain('Where would you draw the line? Here it was 73 m.');
+        expect(match.at(-2)?.kind).toBe('credits');
+        expect(match.at(-1)).toMatchObject({ kind: 'end', heading: '1,000 hills of Testland' });
+
+        const other = buildStoryboard({ ...input(500), threshold: 120 });
+        expect(titles(other)).not.toContain('give or take');
+    });
+
     it('never visits the same hill twice and ranks mentions after the hills', () => {
         const base = input(50);
         const mentions = [hill(950), hill(949)];

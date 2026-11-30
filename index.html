@@ -112,8 +112,8 @@
         </section>
 
         <footer class="credit">
-            A just-for-fun project by <a href="https://aimuhire.com" target="_blank" rel="noopener">aimuhire.com</a>.
-            Not to be taken literally: the count depends entirely on how you define a hill.
+            Made by <a href="https://aimuhire.com" target="_blank" rel="noopener">aimuhire.com</a>.
+            How many hills a country has depends on where you draw the line.
         </footer>
     </aside>
     <div class="cta-bar">
@@ -139,10 +139,11 @@
                 <span class="play-text"><strong>Play</strong><small id="intro-status">Preparing…</small></span>
             </button>
             <button id="intro-skip" class="link-button">Explore the map instead</button>
-            <p class="intro-credit">hills.aimuhire.com · a just-for-fun project by aimuhire.com</p>
+            <p class="intro-credit">hills.aimuhire.com · made by aimuhire.com</p>
         </div>
     </div>
     <div id="cinema" hidden>
+        <div id="cinema-scrim" aria-hidden="true"></div>
         <div class="letterbox top"></div>
         <div class="letterbox bottom"><span class="watermark">hills.aimuhire.com</span></div>
         <div id="cinema-title">
@@ -151,11 +152,42 @@
         </div>
         <div id="cinema-counter"></div>
         <div id="cinema-caption"></div>
-        <div id="cinema-controls">
-            <button id="cinema-share">Share</button>
-            <button id="cinema-mute" aria-pressed="false">Music on</button>
-            <button id="cinema-exit">Exit (Esc)</button>
+        <div id="cinema-credits" hidden>
+            <dl id="cinema-credits-list"></dl>
+            <p id="cinema-signature"></p>
         </div>
+        <div id="cinema-end" hidden>
+            <h2 id="cinema-end-heading"></h2>
+            <p id="cinema-end-sub"></p>
+            <div class="end-actions">
+                <button id="cinema-replay" class="end-primary">▶ Replay</button>
+                <button id="cinema-end-share">Share</button>
+                <button id="cinema-explore">Explore the map</button>
+            </div>
+            <p class="end-credit">hills.aimuhire.com · made by aimuhire.com</p>
+        </div>
+        <div id="cinema-controls">
+            <button id="cinema-pause" class="icon-button" aria-pressed="false" aria-label="Pause" title="Pause">
+                <svg class="when-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg>
+                <svg class="when-on" viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M8 5.5v13l10.5-6.5z" /></svg>
+            </button>
+            <button id="cinema-restart" class="icon-button" aria-label="Restart" title="Restart">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5" /></svg>
+            </button>
+            <button id="cinema-mute" class="icon-button" aria-pressed="false" aria-label="Turn music off" title="Turn music off">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" />
+                    <path class="when-on" d="M3 3l18 18" />
+                </svg>
+            </button>
+            <button id="cinema-share" class="icon-button" aria-label="Share" title="Share">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13" /></svg>
+            </button>
+            <button id="cinema-exit" class="icon-button" aria-label="Exit (Esc)" title="Exit (Esc)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
+        </div>
+        <div id="cinema-paused" aria-hidden="true">Paused · press Space to resume</div>
     </div>
     <script type="module" src="/src/main.ts"></script>
 </body>

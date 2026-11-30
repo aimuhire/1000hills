@@ -27,10 +27,12 @@ export interface StoryInput {
 }
 
 export type Scene =
-    | { kind: 'overview'; heading: string; sub: string; hold: number }
-    | { kind: 'title'; heading: string; sub: string; hold: number }
+    | { kind: 'overview'; heading: string; sub: string; hold: number; dim?: boolean }
+    | { kind: 'title'; heading: string; sub: string; hold: number; dim?: boolean }
     | { kind: 'reveal'; count: number; duration: number }
-    | { kind: 'visit'; hill: HillPeak; rank: number; detail: string; focus: FocusKind; hold: number };
+    | { kind: 'visit'; hill: HillPeak; rank: number; detail: string; focus: FocusKind; hold: number }
+    | { kind: 'credits'; lines: [label: string, value: string][]; signature: string; hold: number }
+    | { kind: 'end'; heading: string; sub: string };
 
 const fmt = (n: number, digits = 0) =>
     n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -46,7 +48,7 @@ export function buildStoryboard(input: StoryInput): Scene[] {
     if (!n) return [];
     const scenes: Scene[] = [];
     const visited = new Set<HillPeak>();
-    const title = (heading: string, sub: string, hold = 5000) => scenes.push({ kind: 'title', heading, sub, hold });
+    const title = (heading: string, sub: string, hold = 5000, dim = false) => scenes.push({ kind: 'title', heading, sub, hold, dim });
     const visit = (hill: HillPeak, detail: string, focus: FocusKind = 'hill', hold = 6000) => {
         if (visited.has(hill)) return;
         visited.add(hill);
@@ -182,8 +184,33 @@ export function buildStoryboard(input: StoryInput): Scene[] {
                 ? `${fmt(n)} hills, if a hill is any summit that stands out at least ${fmt(threshold)} m. That line comes from the number, not the other way round.`
                 : `To count ${fmt(n)}, a hill has to stand out at least ${fmt(threshold)} m.`
             : `…if a hill is any summit that stands out at least ${fmt(threshold)} m.`;
-    scenes.push({ kind: 'overview', heading: plural(n, 'hill'), sub: verdict, hold: 8000 });
-    title('hills.aimuhire.com', 'A just-for-fun project by aimuhire.com. Not to be taken literally.', 5000);
-    title('', 'Elevation: AWS Terrain Tiles (SRTM) · Borders: geoBoundaries · Names & facts: OpenStreetMap, Wikidata · Map: © OpenStreetMap contributors', 4500);
+    scenes.push({ kind: 'overview', heading: plural(n, 'hill'), sub: verdict, hold: 8000, dim: true });
+
+    // A wink when the count matches the country's own hill nickname (e.g. “a Thousand Hills”).
+    if (exact && !byHeight && claimedCount === n && nickname) {
+        const phrase = /\b(?:an?\s+)?[\w,]+\s+(?:hills|mountains|peaks|volcanoes)\b/i.exec(nickname)?.[0] ?? plural(n, 'hill');
+        title(`${phrase[0].toUpperCase()}${phrase.slice(1).toLowerCase()}, give or take a definition.`, '', 4500, true);
+    }
+
+    title(
+        'Where would you draw the line?',
+        byHeight
+            ? `Here, a summit had to stand out ${bar} to count as its own. Move it, and the hills move with it.`
+            : `Here it was ${bar}. Move it, and the hills move with it.`,
+        7000,
+        true,
+    );
+    scenes.push({
+        kind: 'credits',
+        lines: [
+            ['Terrain', 'Satellite radar (SRTM) via AWS Terrain Tiles'],
+            ['Borders', 'geoBoundaries'],
+            ['Names & facts', 'OpenStreetMap · Wikidata'],
+            ['Map', '© OpenStreetMap contributors'],
+        ],
+        signature: 'Made by aimuhire.com',
+        hold: 7000,
+    });
+    scenes.push({ kind: 'end', heading: `${plural(n, 'hill')} of ${country}`, sub: 'Make your own count: change the rule and watch the hills change.' });
     return scenes;
 }

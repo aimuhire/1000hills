@@ -276,7 +276,7 @@ async function shareCinematic() {
 
 async function playCinematic() {
     if (!cinematicInput || cinematic) return;
-    cinematic = new Cinematic(map, cinematicInput);
+    cinematic = new Cinematic(map, cinematicInput, () => void shareCinematic());
     playButton.disabled = true;
     try {
         await cinematic.play();

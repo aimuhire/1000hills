@@ -9,6 +9,8 @@ export interface CinematicInput extends StoryInput {
 
 class Cancelled extends Error { }
 
+type EndChoice = 'replay' | 'explore';
+
 const HILL_LAYERS = ['hills-circle', 'hills-label'];
 
 const fmt = (n: number, digits = 0) =>
@@ -21,8 +23,17 @@ const zoomFor = (p: HillPeak) => clamp(15 - 0.8 * Math.log2(Math.max(p.prominenc
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
+const setToggle = (button: HTMLButtonElement, pressed: boolean, label: string) => {
+    button.setAttribute('aria-pressed', String(pressed));
+    button.setAttribute('aria-label', label);
+    button.title = label;
+};
+
 export class Cinematic {
     private cancelled = false;
+    private paused = false;
+    private restarting = false;
+    private readonly resumeWaiters = new Set<() => void>();
     private readonly pending = new Set<() => void>();
     private readonly music = new Soundtrack();
     private readonly root = el('cinema');
@@ -32,24 +43,46 @@ export class Cinematic {
     private readonly counter = el('cinema-counter');
     private readonly muteButton = el<HTMLButtonElement>('cinema-mute');
     private readonly exitButton = el<HTMLButtonElement>('cinema-exit');
-    private readonly onKey = (e: KeyboardEvent) => e.key === 'Escape' && this.stop();
+    private readonly pauseButton = el<HTMLButtonElement>('cinema-pause');
+    private readonly restartButton = el<HTMLButtonElement>('cinema-restart');
+    private readonly credits = el('cinema-credits');
+    private readonly endScreen = el('cinema-end');
+    private readonly onKey = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') this.stop();
+        else if (e.key === ' ' && !(e.target instanceof HTMLButtonElement) && this.endScreen.hidden) {
+            e.preventDefault();
+            this.togglePause();
+        }
+    };
     private readonly onMute = () => {
         const muted = this.muteButton.getAttribute('aria-pressed') !== 'true';
-        this.muteButton.setAttribute('aria-pressed', String(muted));
-        this.muteButton.textContent = muted ? 'Music off' : 'Music on';
+        setToggle(this.muteButton, muted, muted ? 'Turn music on' : 'Turn music off');
         this.music.setMuted(muted);
     };
+    private readonly onPause = () => this.togglePause();
+    private readonly onRestart = () => this.restart();
     private readonly onExit = () => this.stop();
 
     constructor(
         private readonly map: MapLibreMap,
         private readonly input: CinematicInput,
+        private readonly onShare: () => void = () => undefined,
     ) { }
 
     async play() {
         this.enter();
         try {
-            await this.script();
+            for (;;) {
+                let result: EndChoice | void;
+                try {
+                    result = await this.script();
+                } catch (err) {
+                    if (!(err instanceof Cancelled) || !this.restarting) throw err;
+                    result = 'replay';
+                }
+                if (result !== 'replay') break;
+                this.resetRun();
+            }
         } catch (err) {
             if (!(err instanceof Cancelled)) throw err;
         } finally {
@@ -60,24 +93,69 @@ export class Cinematic {
     stop() {
         this.cancelled = true;
         this.map.stop();
-        for (const resolve of this.pending) resolve();
+        for (const resolve of [...this.pending, ...this.resumeWaiters]) resolve();
         this.pending.clear();
+        this.resumeWaiters.clear();
     }
 
-    private async script() {
+    /** Abandons the current run and starts again from the opening scene. */
+    restart() {
+        this.restarting = true;
+        this.stop();
+    }
+
+    togglePause() {
+        if (!this.endScreen.hidden) return;
+        this.paused = !this.paused;
+        this.root.classList.toggle('paused', this.paused);
+        setToggle(this.pauseButton, this.paused, this.paused ? 'Resume' : 'Pause');
+        if (this.paused) {
+            this.music.pause();
+            // Freezes the camera; the interrupted move is resumed with its remaining time.
+            this.map.stop();
+        } else {
+            this.music.resume();
+            for (const resolve of this.resumeWaiters) resolve();
+            this.resumeWaiters.clear();
+        }
+    }
+
+    private resetRun() {
+        this.cancelled = false;
+        this.restarting = false;
+        if (this.paused) this.togglePause();
+        this.endScreen.hidden = true;
+        this.credits.hidden = true;
+        this.root.classList.remove('ending');
+        this.caption.classList.remove('show');
+        this.counter.classList.remove('show');
+        this.title('', '');
+        this.setFocus(null, 'hill');
+        this.setDim(false);
+        this.music.fade(1, 2);
+    }
+
+    private untilResumed() {
+        return new Promise<void>((resolve) => this.resumeWaiters.add(resolve)).then(() => this.check());
+    }
+
+    private async script(): Promise<EndChoice | void> {
         this.setReveal(0);
         let bearing = -25;
         for (const scene of buildStoryboard(this.input)) {
             switch (scene.kind) {
                 case 'overview':
                     this.title('', '');
-                    await this.overview(bearing, 4000);
+                    this.setDim(!!scene.dim);
+                    // The closing overview settles north-up and flatter so text sits on a calm frame.
+                    await this.overview(scene.dim ? 0 : bearing, 4000, scene.dim ? 30 : 52);
                     this.title(scene.heading, scene.sub);
-                    await this.orbit(20, scene.hold);
+                    await this.orbit(scene.dim ? 6 : 20, scene.hold);
                     break;
                 case 'title':
+                    this.setDim(!!scene.dim);
                     this.title(scene.heading, scene.sub);
-                    await this.orbit(scene.hold / 400, scene.hold);
+                    await this.orbit(scene.dim ? scene.hold / 1500 : scene.hold / 400, scene.hold);
                     break;
                 case 'reveal': {
                     this.title('', '');
@@ -91,23 +169,85 @@ export class Cinematic {
                     this.title('', '');
                     await this.visit(scene.hill, `#${fmt(scene.rank)}`, scene.detail, scene.focus, scene.focus === 'hill' ? 0 : 0.6, scene.hold);
                     break;
+                case 'credits':
+                    this.title('', '');
+                    this.setDim(true);
+                    this.music.fade(0.35, 5);
+                    this.showCredits(scene.lines, scene.signature);
+                    await this.orbit(4, scene.hold);
+                    this.credits.hidden = true;
+                    break;
+                case 'end':
+                    this.title('', '');
+                    return this.showEnd(scene.heading, scene.sub);
             }
             bearing = this.map.getBearing() + 30;
         }
         this.title('', '');
     }
 
+    private setDim(on: boolean) {
+        this.root.classList.toggle('dim', on);
+        if (!this.map.getLayer('hills-circle')) return;
+        this.map.setPaintProperty('hills-circle', 'circle-opacity-transition', { duration: 1200, delay: 0 });
+        this.map.setPaintProperty('hills-circle', 'circle-stroke-opacity-transition', { duration: 1200, delay: 0 });
+        this.map.setPaintProperty('hills-circle', 'circle-opacity', on ? 0.25 : 1);
+        this.map.setPaintProperty('hills-circle', 'circle-stroke-opacity', on ? 0.25 : 1);
+    }
+
+    private showCredits(lines: [string, string][], signature: string) {
+        const list = el('cinema-credits-list');
+        list.replaceChildren();
+        for (const [label, value] of lines) {
+            const dt = document.createElement('dt');
+            dt.textContent = label;
+            const dd = document.createElement('dd');
+            dd.textContent = value;
+            list.append(dt, dd);
+        }
+        el('cinema-signature').textContent = signature;
+        this.credits.hidden = false;
+    }
+
+    /** Holds on the end screen until the viewer replays, explores, or exits. */
+    private showEnd(heading: string, sub: string): Promise<EndChoice> {
+        el('cinema-end-heading').textContent = heading;
+        el('cinema-end-sub').textContent = sub;
+        this.root.classList.add('ending');
+        this.endScreen.hidden = false;
+        const replay = el<HTMLButtonElement>('cinema-replay');
+        const explore = el<HTMLButtonElement>('cinema-explore');
+        const share = el<HTMLButtonElement>('cinema-end-share');
+        replay.focus();
+        return new Promise<EndChoice>((resolve) => {
+            const done = (choice: EndChoice) => {
+                replay.removeEventListener('click', onReplay);
+                explore.removeEventListener('click', onExplore);
+                share.removeEventListener('click', this.onShare);
+                this.pending.delete(onExplore);
+                resolve(choice);
+            };
+            const onReplay = () => done('replay');
+            const onExplore = () => done('explore');
+            replay.addEventListener('click', onReplay);
+            explore.addEventListener('click', onExplore);
+            share.addEventListener('click', this.onShare);
+            this.pending.add(onExplore);
+        });
+    }
+
     private async visit(p: HillPeak, rank: string, detail: string, kind: FocusKind, zoomBoost = 0, hold = 6000) {
         this.setFocus(p, kind);
         this.caption.classList.remove('show');
+        const bearing = this.map.getBearing() + 35;
         await this.move(
-            () =>
+            (ms) =>
                 this.map.flyTo({
                     center: [p.lon, p.lat],
                     zoom: zoomFor(p) + zoomBoost,
                     pitch: 62,
-                    bearing: this.map.getBearing() + 35,
-                    duration: 5500,
+                    bearing,
+                    duration: ms,
                     curve: 1.6,
                     essential: true,
                 }),
@@ -128,15 +268,15 @@ export class Cinematic {
         this.setFocus(null, kind);
     }
 
-    private overview(bearing: number, duration: number) {
+    private overview(bearing: number, duration: number, pitch = 52) {
         const [w, s, e, n] = this.input.bbox;
         return this.move(
-            () =>
+            (ms) =>
                 this.map.fitBounds([w, s, e, n], {
                     padding: { top: 90, bottom: 110, left: 60, right: 60 },
-                    pitch: 52,
+                    pitch,
                     bearing,
-                    duration,
+                    duration: ms,
                     essential: true,
                 }),
             duration,
@@ -144,11 +284,12 @@ export class Cinematic {
     }
 
     private orbit(degrees: number, duration: number) {
+        const target = this.map.getBearing() + degrees;
         return this.move(
-            () =>
+            (ms) =>
                 this.map.easeTo({
-                    bearing: this.map.getBearing() + degrees,
-                    duration,
+                    bearing: target,
+                    duration: ms,
                     easing: (t) => t,
                     essential: true,
                 }),
@@ -164,6 +305,8 @@ export class Cinematic {
             const chimeEvery = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(total, 1))) - 1);
             let shown = 0;
             let frame = 0;
+            let pausedFor = 0;
+            let pausedAt = 0;
             const finish = () => {
                 cancelAnimationFrame(frame);
                 this.pending.delete(finish);
@@ -172,7 +315,16 @@ export class Cinematic {
             };
             this.pending.add(finish);
             const tick = (now: number) => {
-                const t = Math.min(1, (now - start) / duration);
+                if (this.paused) {
+                    pausedAt ||= now;
+                    frame = requestAnimationFrame(tick);
+                    return;
+                }
+                if (pausedAt) {
+                    pausedFor += now - pausedAt;
+                    pausedAt = 0;
+                }
+                const t = Math.min(1, (now - start - pausedFor) / duration);
                 const n = Math.round(total * easeInOut(t));
                 if (n !== shown) {
                     if (Math.floor(n / chimeEvery) > Math.floor(shown / chimeEvery)) this.music.chime(Math.floor(n / chimeEvery));
@@ -187,23 +339,38 @@ export class Cinematic {
         }).then(() => this.check());
     }
 
-    /** Resolves when the camera move ends (or is interrupted), with a timeout fallback. */
-    private move(start: () => void, duration: number) {
-        this.check();
-        return new Promise<void>((resolve) => {
-            const timer = window.setTimeout(done, duration + 1500);
-            const map = this.map;
-            const pending = this.pending;
-            function done() {
-                window.clearTimeout(timer);
-                map.off('moveend', done);
-                pending.delete(done);
-                resolve();
+    /**
+     * Runs a camera move and resolves when it ends. If the viewer pauses mid-move, waits for
+     * resume and continues to the same target with the remaining time.
+     */
+    private async move(start: (ms: number) => void, duration: number) {
+        let remaining = duration;
+        for (;;) {
+            this.check();
+            if (this.paused) {
+                await this.untilResumed();
+                continue;
             }
-            this.pending.add(done);
-            map.once('moveend', done);
-            start();
-        }).then(() => this.check());
+            const began = performance.now();
+            await new Promise<void>((resolve) => {
+                const timer = window.setTimeout(done, remaining + 1500);
+                const map = this.map;
+                const pending = this.pending;
+                function done() {
+                    window.clearTimeout(timer);
+                    map.off('moveend', done);
+                    pending.delete(done);
+                    resolve();
+                }
+                this.pending.add(done);
+                map.once('moveend', done);
+                start(remaining);
+            });
+            this.check();
+            if (!this.paused) return;
+            remaining = Math.max(300, remaining - (performance.now() - began));
+            await this.untilResumed();
+        }
     }
 
     private check() {
@@ -262,9 +429,11 @@ export class Cinematic {
         map.setLayoutProperty('hills-label', 'visibility', 'none');
         document.body.classList.add('cinematic');
         this.root.hidden = false;
-        this.muteButton.setAttribute('aria-pressed', 'false');
-        this.muteButton.textContent = 'Music on';
+        setToggle(this.muteButton, false, 'Turn music off');
+        setToggle(this.pauseButton, false, 'Pause');
         this.muteButton.addEventListener('click', this.onMute);
+        this.pauseButton.addEventListener('click', this.onPause);
+        this.restartButton.addEventListener('click', this.onRestart);
         this.exitButton.addEventListener('click', this.onExit);
         window.addEventListener('keydown', this.onKey);
         this.music.start();
@@ -272,6 +441,12 @@ export class Cinematic {
 
     private leave() {
         this.music.stop();
+        this.paused = false;
+        this.root.classList.remove('paused');
+        this.setDim(false);
+        this.credits.hidden = true;
+        this.endScreen.hidden = true;
+        this.root.classList.remove('ending');
         this.setReveal(null);
         this.setFocus(null, 'hill');
         this.map.setLayoutProperty('hills-label', 'visibility', 'visible');
@@ -281,6 +456,8 @@ export class Cinematic {
         this.root.hidden = true;
         document.body.classList.remove('cinematic');
         this.muteButton.removeEventListener('click', this.onMute);
+        this.pauseButton.removeEventListener('click', this.onPause);
+        this.restartButton.removeEventListener('click', this.onRestart);
         this.exitButton.removeEventListener('click', this.onExit);
         window.removeEventListener('keydown', this.onKey);
     }

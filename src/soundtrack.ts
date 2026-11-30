@@ -28,6 +28,7 @@ export class Soundtrack {
     private timer = 0;
     private muted = false;
     private readonly volume = 0.5;
+    private level = 1;
 
     start() {
         const ctx = new AudioContext();
@@ -66,11 +67,30 @@ export class Soundtrack {
 
     setMuted(muted: boolean) {
         this.muted = muted;
+        this.ramp(0.4);
+    }
+
+    /** Fades to a fraction of full volume (e.g. under the closing credits). */
+    fade(level: number, seconds: number) {
+        this.level = level;
+        this.ramp(seconds);
+    }
+
+    /** Freezes the score in place (suspending the clock also holds back scheduled notes). */
+    pause() {
+        void this.ctx?.suspend();
+    }
+
+    resume() {
+        void this.ctx?.resume();
+    }
+
+    private ramp(seconds: number) {
         if (!this.ctx || !this.master) return;
         const now = this.ctx.currentTime;
         this.master.gain.cancelScheduledValues(now);
         this.master.gain.setValueAtTime(this.master.gain.value, now);
-        this.master.gain.linearRampToValueAtTime(muted ? 0 : this.volume, now + 0.4);
+        this.master.gain.linearRampToValueAtTime(this.muted ? 0 : this.volume * this.level, now + seconds);
     }
 
     /** Soft bell, used when the camera arrives at a hill. */
