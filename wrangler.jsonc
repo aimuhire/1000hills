@@ -1,10 +1,15 @@
 {
-  "name": "hills-aimuhire",
-  "compatibility_date": "2026-11-01",
-  "assets": {
-    "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  },
-  // Uses the existing proxied DNS record for hills.aimuhire.com instead of a Worker-managed custom domain.
-  "routes": [{ "pattern": "hills.aimuhire.com/*", "zone_name": "aimuhire.com" }]
+    "name": "hills-aimuhire",
+    "compatibility_date": "2026-11-01",
+    "assets": {
+        "directory": "./dist",
+        "not_found_handling": "single-page-application"
+    },
+    // Uses the existing proxied DNS record for hills.aimuhire.com instead of a Worker-managed custom domain.
+    "routes": [
+        {
+            "pattern": "hills.aimuhire.com/*",
+            "zone_name": "aimuhire.com"
+        }
+    ]
 }
