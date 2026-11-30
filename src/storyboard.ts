@@ -17,6 +17,13 @@ export interface StoryInput {
     requested: number | null;
     nickname: string | null;
     claimedCount: number | null;
+    /** Extra filters, so the cinematic can say exactly what was counted. */
+    filters?: {
+        maxProminence: number | null;
+        minElevation: number | null;
+        /** Metres outside the border a shared summit may sit, or null when border summits are excluded. */
+        borderTolerance: number | null;
+    };
 }
 
 export type Scene =
@@ -29,7 +36,7 @@ const fmt = (n: number, digits = 0) =>
     n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const plural = (n: number, word: string) => `${fmt(n)} ${n === 1 ? word : `${word}s`}`;
 const describe = (p: HillPeak) =>
-    `Summit ${fmt(p.elevation)} m · prominence ${fmt(p.prominence, 1)} m` + (p.outsideBy > 0 ? ' · shared border summit' : '');
+    `Summit ${fmt(p.elevation)} m · stands out ${fmt(p.prominence)} m` + (p.outsideBy > 0 ? ' · shared with a neighbour' : '');
 
 /** Builds the cinematic scene list from the analysis results; nothing here is country-specific. */
 export function buildStoryboard(input: StoryInput): Scene[] {
@@ -62,17 +69,50 @@ export function buildStoryboard(input: StoryInput): Scene[] {
         title('Not enough summits', `You asked for ${fmt(requested)}. Only ${fmt(n)} summits qualify at this resolution, so every one of them counts.`, 6500);
     }
     const exact = requested !== null && requested <= n;
+    const bar = `${fmt(threshold)} m`;
+
+    // What “stands out” means, in plain words.
     title(
-        'The rule',
-        byHeight
-            ? exact
-                ? `The ${plural(n, 'highest summit')}, counting only peaks that rise at least ${fmt(threshold, 1)} m above their key col.`
-                : `Every summit rising at least ${fmt(threshold, 1)} m above its key col, ranked by height.`
-            : exact
-                ? `To keep exactly ${plural(n, 'hill')}, a hill must rise at least ${fmt(threshold, 1)} m above its key col.`
-                : `A hill is any summit rising at least ${fmt(threshold, 1)} m above its key col.`,
-        7000,
+        'What makes a hill?',
+        'Not its height above the sea, but how much it stands out: how far you would have to walk down from the top before you could climb anything taller. Geographers call this prominence.',
+        9000,
     );
+
+    // How the cutoff was chosen, so it doesn’t look arbitrary.
+    if (byHeight) {
+        title(
+            exact ? `The ${plural(n, 'tallest summit')}` : 'Every summit, tallest first',
+            `Ranked by height. To avoid counting little bumps on the shoulders of a big mountain, a summit must stand out by at least ${bar} to count as its own.`,
+            8000,
+        );
+    } else if (exact) {
+        title(
+            `How we got to ${fmt(n)}`,
+            `We lined up every summit from the most to the least standout and counted down to number ${fmt(n)}. That one stands out ${bar}, so ${bar} became the line.`,
+            9000,
+        );
+        title('', `The ${bar} isn’t a magic number: it is simply what ${fmt(n)} hills requires. Ask for more hills and the line drops; ask for fewer and it rises.`, 8000);
+    } else if (requested !== null) {
+        title('Every summit counts', `So the line sits at the smallest one we found: ${bar}.`, 6000);
+    } else {
+        title('The line', `Any summit that stands out by at least ${bar} is a hill. That gives ${plural(n, 'hill')}.`, 7000);
+    }
+
+    const fineprint: string[] = [];
+    const filters = input.filters;
+    if (filters?.maxProminence != null) fineprint.push(`summits standing out more than ${fmt(filters.maxProminence)} m are treated as mountains and left out`);
+    if (filters?.minElevation != null) fineprint.push(`only summits higher than ${fmt(filters.minElevation)} m above sea level count`);
+    if (filters) {
+        fineprint.push(
+            filters.borderTolerance === null
+                ? 'peaks shared with neighbouring countries are left out'
+                : 'peaks shared with neighbouring countries count too',
+        );
+    }
+    if (fineprint.length) {
+        const sentence = fineprint.join('; ');
+        title('The fine print', `${sentence[0].toUpperCase()}${sentence.slice(1)}.`, 6500);
+    }
 
     // The count.
     scenes.push({ kind: 'reveal', count: n, duration: Math.min(10_000, Math.max(3000, 2500 + 2500 * Math.log10(n + 1))) });
@@ -127,25 +167,21 @@ export function buildStoryboard(input: StoryInput): Scene[] {
         visit(
             last,
             byHeight
-                ? `The lowest of the ${plural(n, 'summit')} · ${fmt(last.elevation)} m · prominence ${fmt(last.prominence, 1)} m`
-                : `Rises just ${fmt(last.prominence, 1)} m above its key col · summit ${fmt(last.elevation)} m`,
+                ? `The lowest of the ${plural(n, 'summit')} · ${fmt(last.elevation)} m · stands out ${fmt(last.prominence)} m`
+                : `Stands out just ${fmt(last.prominence)} m, the smallest of the ${plural(n, 'hill')} · summit ${fmt(last.elevation)} m`,
             'last',
             9000,
         );
     }
 
     // Outro.
-    const rule = byHeight
-        ? `the ${plural(n, 'highest summit')}, each rising ${fmt(threshold, 1)} m above its surroundings`
-        : `a ${fmt(threshold, 1)} m rule`;
-    const verdict =
-        claimedCount === null
-            ? byHeight
-                ? `From ${fmt(hills[0].elevation)} m down to ${fmt(last.elevation)} m.`
-                : `…if a hill is anything that rises ${fmt(threshold, 1)} m above its surroundings.`
-            : claimedCount === n && !byHeight
-                ? `${fmt(claimedCount)} hills, if a hill rises ${fmt(threshold, 1)} m above its surroundings.`
-                : `The claim was ${fmt(claimedCount)}. With ${rule}, we count ${fmt(n)}.`;
+    const verdict = byHeight
+        ? `The ${plural(n, 'tallest summit')} that stand out at least ${fmt(threshold)} m: from ${fmt(hills[0].elevation)} m down to ${fmt(last.elevation)} m.`
+        : exact
+            ? claimedCount === n
+                ? `${fmt(n)} hills, if a hill is any summit that stands out at least ${fmt(threshold)} m. That line comes from the number, not the other way round.`
+                : `To count ${fmt(n)}, a hill has to stand out at least ${fmt(threshold)} m.`
+            : `…if a hill is any summit that stands out at least ${fmt(threshold)} m.`;
     scenes.push({ kind: 'overview', heading: plural(n, 'hill'), sub: verdict, hold: 8000 });
     title('hills.aimuhire.com', 'A just-for-fun project by aimuhire.com. Not to be taken literally.', 5000);
     title('', 'Elevation: AWS Terrain Tiles (SRTM) · Borders: geoBoundaries · Names & facts: OpenStreetMap, Wikidata · Map: © OpenStreetMap contributors', 4500);

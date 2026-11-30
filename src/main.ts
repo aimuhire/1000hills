@@ -9,6 +9,7 @@ import { Cinematic, type CinematicInput } from './cinematic';
 import { assignNames, fetchPeakNames } from './names';
 import { fetchCountryFacts, type CountryFacts } from './facts';
 import { createCountryPicker } from './countryPicker';
+import { enhanceSelect } from './select';
 import { countryName } from './countries';
 import { decodeState, encodeState, type Resolution, type ShareState } from './share';
 import type { RankBy } from './storyboard';
@@ -33,6 +34,22 @@ const minElevInput = $<HTMLInputElement>('min-elev');
 const borderInput = $<HTMLInputElement>('border');
 const borderTolInput = $<HTMLInputElement>('border-tol');
 const labelsSelect = $<HTMLSelectElement>('labels');
+const budgetUi = enhanceSelect($<HTMLSelectElement>('budget'));
+enhanceSelect(labelsSelect);
+
+const panel = $('panel');
+const sheetHandle = $<HTMLButtonElement>('sheet-handle');
+sheetHandle.addEventListener('click', () => {
+    const expanded = panel.classList.toggle('expanded');
+    sheetHandle.setAttribute('aria-expanded', String(expanded));
+    sheetHandle.setAttribute('aria-label', expanded ? 'Collapse settings' : 'Expand settings');
+    if (!expanded) panel.scrollTop = 0;
+});
+// Dropdowns need room on phones, so opening one expands the sheet.
+panel.addEventListener('click', (e) => {
+    if (!matchMedia('(max-width: 640px)').matches || panel.classList.contains('expanded')) return;
+    if ((e.target as Element).closest('.picker-button')) sheetHandle.click();
+});
 const exagInput = $<HTMLInputElement>('exag');
 const exagOut = $('exag-out');
 const countEl = $('count');
@@ -111,7 +128,7 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
 map.addControl(
-    new maplibregl.AttributionControl({ customAttribution: 'A fun project by <a href="https://aimuhire.com" target="_blank" rel="noopener">aimuhire.com</a>' }),
+    new maplibregl.AttributionControl({ compact: true, customAttribution: 'A fun project by <a href="https://aimuhire.com" target="_blank" rel="noopener">aimuhire.com</a>' }),
 );
 
 const emptyFC: FeatureCollection = { type: 'FeatureCollection', features: [] };
@@ -209,6 +226,7 @@ function readControls(): ShareState {
 function writeControls(state: ShareState) {
     picker.set(state.country);
     budgetSelect.value = BUDGETS[state.resolution];
+    budgetUi.refresh();
     (document.querySelector(`input[name="mode"][value="${state.mode}"]`) as HTMLInputElement).checked = true;
     (document.querySelector(`input[name="rank"][value="${state.rankBy}"]`) as HTMLInputElement).checked = true;
     targetInput.value = String(state.count);
@@ -364,9 +382,12 @@ function setStatus(text: string) {
     statusEl.textContent = text;
 }
 
+/** The playful nickname (e.g. Rwanda's “Land of a Thousand Hills”) applies only when counting exactly its number. */
+const nicknameApplies = () =>
+    !!facts?.nickname && facts.claimedCount !== null && mode() === 'target' && requestedCount().value === facts.claimedCount;
+
 function setHeadline(name: string) {
-    // Only countries with a hill-themed nickname (e.g. Rwanda) get it as the headline.
-    headline.textContent = facts?.nickname ? `${facts.nickname}?` : `How many hills does ${name} have?`;
+    headline.textContent = nicknameApplies() ? `${facts!.nickname}?` : `How many hills does ${name} have?`;
     document.title = `${name} · Hill Counter · hills.aimuhire.com`;
 }
 
@@ -540,7 +561,7 @@ function applyDefinition() {
             ? pool.slice(0, requested.value)
             : pool.filter((p) => p.prominence >= minProm);
     const last = selected.at(-1);
-    const threshold = last ? (byHeight ? minProm : last.prominence) : null;
+    const threshold = last ? (byHeight || mode() === 'threshold' ? minProm : last.prominence) : null;
     const notices: string[] = [];
     if (mode() === 'target' && !requested.valid) notices.push('Enter a whole number of 1 or more; showing 1.');
     if (peaks.length && mode() === 'target' && requested.value > pool.length) {
@@ -562,10 +583,16 @@ function applyDefinition() {
                 threshold,
                 rankBy: rankBy(),
                 requested: mode() === 'target' ? requested.value : null,
-                nickname: facts?.nickname ?? null,
-                claimedCount: facts?.claimedCount ?? null,
+                nickname: nicknameApplies() ? facts!.nickname : null,
+                claimedCount: nicknameApplies() ? facts!.claimedCount : null,
+                filters: {
+                    maxProminence: maxProm,
+                    minElevation: minElev,
+                    borderTolerance: borderInput.checked ? borderTolerance : null,
+                },
             }
             : null;
+    setHeadline(country?.name ?? countryName(picker.value));
     playButton.disabled = !cinematicInput || cinematic !== null;
     playSub.textContent = cinematicInput
         ? `${fmt(cinematicInput.hills.length)} ${cinematicInput.hills.length === 1 ? 'hill' : 'hills'} of ${cinematicInput.country}`

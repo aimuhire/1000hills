@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Hill Counter · hills.aimuhire.com</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -21,6 +21,8 @@
 <body>
     <div id="map"></div>
     <aside id="panel">
+        <button type="button" id="sheet-handle" class="sheet-handle" aria-expanded="false" aria-controls="panel"
+            aria-label="Expand settings"><span></span></button>
         <h1 id="headline">Hill Counter</h1>
 
         <section>
@@ -43,9 +45,9 @@
             </div>
             <div class="row">
                 <select id="budget" title="Elevation data resolution" aria-label="Resolution">
-                    <option value="3000000">Fast</option>
-                    <option value="8000000" selected>Detailed</option>
-                    <option value="16000000">Max detail</option>
+                    <option value="3000000" data-hint="Coarse grid · quickest">Fast</option>
+                    <option value="8000000" data-hint="Balanced · recommended" selected>Detailed</option>
+                    <option value="16000000" data-hint="Finest grid · slower, more summits">Max detail</option>
                 </select>
                 <button id="analyze">Re-analyze</button>
             </div>
@@ -97,13 +99,12 @@
 
         <section>
             <h2>Display</h2>
-            <label>Labels
-                <select id="labels">
-                    <option value="rank">Rank (#1…)</option>
-                    <option value="rank-prom" selected>Rank + value</option>
-                    <option value="none">None</option>
-                </select>
-            </label>
+            <span class="field-label" id="labels-label">Labels</span>
+            <select id="labels" aria-label="Labels">
+                <option value="rank" data-hint="#12">Rank</option>
+                <option value="rank-prom" data-hint="#12 Name · 320 m" selected>Rank + value</option>
+                <option value="none" data-hint="Markers only">None</option>
+            </select>
             <label class="slider">
                 <span class="slider-head">3D exaggeration <output id="exag-out">1.5×</output></span>
                 <input id="exag" type="range" min="0" max="4" step="0.1" value="1.5" />

@@ -29,6 +29,26 @@ describe('buildStoryboard', () => {
         expect(scenes.some((s) => s.kind === 'title' && s.heading === 'The only one')).toBe(true);
     });
 
+    it('explains in plain words how the cutoff follows from the requested count', () => {
+        const base = input(1000);
+        const text = buildStoryboard({ ...base, threshold: 73, filters: { maxProminence: null, minElevation: null, borderTolerance: 1000 } })
+            .map((s) => (s.kind === 'title' || s.kind === 'overview' ? `${s.heading} ${s.sub}` : ''))
+            .join(' | ');
+        expect(text).toContain('What makes a hill?');
+        expect(text).toContain('How we got to 1,000');
+        expect(text).toContain('73 m became the line');
+        expect(text).toContain('isn’t a magic number');
+        expect(text).toContain('Peaks shared with neighbouring countries count too');
+    });
+
+    it('describes a user-chosen bar in threshold mode', () => {
+        const text = buildStoryboard({ ...input(40), requested: null, threshold: 120 })
+            .map((s) => (s.kind === 'title' ? `${s.heading} ${s.sub}` : ''))
+            .join(' | ');
+        expect(text).toContain('Any summit that stands out by at least 120 m is a hill');
+        expect(text).not.toContain('How we got to');
+    });
+
     it('never visits the same hill twice and ranks mentions after the hills', () => {
         const base = input(50);
         const mentions = [hill(950), hill(949)];
