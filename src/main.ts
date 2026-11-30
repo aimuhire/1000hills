@@ -129,7 +129,11 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
 map.addControl(
-    new maplibregl.AttributionControl({ compact: true, customAttribution: 'A fun project by <a href="https://aimuhire.com" target="_blank" rel="noopener">aimuhire.com</a>' }),
+    new maplibregl.AttributionControl({
+        compact: true,
+        customAttribution:
+            'Made by <a class="ig-link" href="https://www.instagram.com/aimateur/" target="_blank" rel="noopener" aria-label="aimateur on Instagram"><svg class="ig-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle class="dot" cx="17.5" cy="6.5" r="1.2" /></svg>aimateur</a>',
+    }),
 );
 
 const emptyFC: FeatureCollection = { type: 'FeatureCollection', features: [] };
@@ -205,6 +209,11 @@ map.on('load', () => {
 
     void start();
 });
+// Registered after the setup handler, so it resolves once the app's sources and layers exist.
+const mapReady = new Promise<void>((resolve) => map.once('load', () => resolve()));
+// Start the attribution collapsed (its "i" expands it); expanded, it runs under the bottom play bar.
+void mapReady.then(() => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
+let analysisFailed = false;
 
 const BUDGETS: Record<Resolution, string> = { fast: '3000000', detailed: '8000000', max: '16000000' };
 const shareButton = $<HTMLButtonElement>('share');
@@ -410,11 +419,13 @@ async function analyze() {
     country = null;
     analysis = null;
     facts = null;
+    analysisFailed = false;
     setHeadline(countryName(iso));
     applyDefinition();
     try {
         setStatus(`Loading ${countryName(iso)} boundary from geoBoundaries…`);
         const { fc, name } = await fetchCountry(iso);
+        await mapReady;
         if (id !== runId) return;
         const polygons = extractPolygons(fc);
         const bbox = bboxOf(polygons);
@@ -445,6 +456,8 @@ async function analyze() {
         progressBar.style.width = '100%';
         void (enrichPromise = enrich(iso, bbox, peaks));
     } catch (err) {
+        if (id !== runId) return;
+        analysisFailed = true;
         setStatus(`Error: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
         analyzeButton.disabled = false;
@@ -618,7 +631,7 @@ function applyDefinition() {
     playButton.disabled = !cinematicInput || cinematic !== null;
     playSub.textContent = cinematicInput
         ? `${fmt(cinematicInput.hills.length)} ${cinematicInput.hills.length === 1 ? 'hill' : 'hills'} of ${cinematicInput.country}`
-        : peaks.length ? 'No hills match this definition' : 'Analyzing…';
+        : peaks.length ? 'No hills match this definition' : analysisFailed ? 'Analysis failed · try Re-analyze' : 'Analyzing…';
     renderFacts(candidates);
 
     countEl.textContent = peaks.length ? `${fmt(selected.length)} ${selected.length === 1 ? 'hill' : 'hills'}` : '—';
@@ -751,3 +764,20 @@ document.querySelectorAll<HTMLInputElement>('input[type="range"]').forEach((rang
     range.addEventListener('input', () => syncRangeFill(range));
 });
 window.addEventListener('resize', applyDefinition);
+
+// Dev-only handle for scripted capture (scripts/promo); the whole block is dropped from production builds.
+if (import.meta.env.DEV) {
+    void import('./devHook').then(({ installDevHook }) =>
+        installDevHook({
+            map,
+            async load(search: string) {
+                writeControls(decodeState(search).state);
+                syncAllRanges();
+                await analyze();
+                await enrichPromise;
+            },
+            input: () => cinematicInput,
+            summits: () => peaks.filter((p) => p.outsideBy === 0).length,
+        }),
+    );
+}

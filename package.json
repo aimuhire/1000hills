@@ -8,13 +8,15 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "snapshot": "node scripts/snapshot-names.ts"
+    "snapshot": "node scripts/snapshot-names.ts",
+    "promo": "node scripts/promo.ts"
   },
   "dependencies": {
     "maplibre-gl": "^6.20.0"
   },
   "devDependencies": {
     "@types/geojson": "^7946.0.16",
+    "playwright-core": "^1.65.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"

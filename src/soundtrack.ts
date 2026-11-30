@@ -11,7 +11,7 @@ const CHIME_NOTES = [76, 79, 81, 84, 88];
 
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 
-function impulse(ctx: AudioContext, seconds: number): AudioBuffer {
+function impulse(ctx: BaseAudioContext, seconds: number): AudioBuffer {
     const length = Math.floor(ctx.sampleRate * seconds);
     const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
@@ -22,7 +22,7 @@ function impulse(ctx: AudioContext, seconds: number): AudioBuffer {
 }
 
 export class Soundtrack {
-    private ctx: AudioContext | null = null;
+    private ctx: BaseAudioContext | null = null;
     private master: GainNode | null = null;
     private bus: GainNode | null = null;
     private timer = 0;
@@ -30,8 +30,8 @@ export class Soundtrack {
     private readonly volume = 0.5;
     private level = 1;
 
-    start() {
-        const ctx = new AudioContext();
+    /** Master → output, with a reverb send; fades in over 3 s. */
+    private buildGraph(ctx: BaseAudioContext) {
         this.ctx = ctx;
         const master = ctx.createGain();
         master.gain.setValueAtTime(0, ctx.currentTime);
@@ -49,6 +49,11 @@ export class Soundtrack {
         bus.connect(reverb);
         this.master = master;
         this.bus = bus;
+    }
+
+    start() {
+        const ctx = new AudioContext();
+        this.buildGraph(ctx);
 
         let bar = 0;
         let t = ctx.currentTime + 0.1;
@@ -78,11 +83,31 @@ export class Soundtrack {
 
     /** Freezes the score in place (suspending the clock also holds back scheduled notes). */
     pause() {
-        void this.ctx?.suspend();
+        if (this.ctx instanceof AudioContext) void this.ctx.suspend();
     }
 
     resume() {
-        void this.ctx?.resume();
+        if (this.ctx instanceof AudioContext) void this.ctx.resume();
+    }
+
+    /**
+     * Renders the score faster than real time, e.g. as a video soundtrack: fades in, holds,
+     * fades out over the last 3 s, with chimes at the given times (seconds).
+     */
+    async renderOffline(seconds: number, chimes: number[] = []): Promise<AudioBuffer> {
+        const ctx = new OfflineAudioContext(2, Math.ceil(seconds * 44_100), 44_100);
+        this.buildGraph(ctx);
+        for (let t = 0.1, bar = 0; t < seconds; t += BAR_SECONDS, bar++) {
+            const chord = CHORDS[bar % CHORDS.length];
+            this.pad(chord, t);
+            this.arpeggio(chord, t);
+        }
+        chimes.forEach((at, i) => this.chime(i, at));
+        this.master!.gain.setValueAtTime(this.volume, Math.max(3, seconds - 3));
+        this.master!.gain.linearRampToValueAtTime(0, seconds);
+        const buffer = await ctx.startRendering();
+        this.ctx = this.master = this.bus = null;
+        return buffer;
     }
 
     private ramp(seconds: number) {
@@ -94,9 +119,9 @@ export class Soundtrack {
     }
 
     /** Soft bell, used when the camera arrives at a hill. */
-    chime(pitchIndex = Math.floor(Math.random() * CHIME_NOTES.length)) {
+    chime(pitchIndex = Math.floor(Math.random() * CHIME_NOTES.length), at?: number) {
         if (!this.ctx || !this.bus) return;
-        const t = this.ctx.currentTime;
+        const t = at ?? this.ctx.currentTime;
         this.note(hz(CHIME_NOTES[pitchIndex % CHIME_NOTES.length]), 'sine', t, 0.002, 2.5, 0.05);
         this.note(hz(CHIME_NOTES[pitchIndex % CHIME_NOTES.length] + 12), 'sine', t, 0.002, 1.2, 0.015);
     }
@@ -109,7 +134,7 @@ export class Soundtrack {
         this.master.gain.cancelScheduledValues(now);
         this.master.gain.setValueAtTime(this.master.gain.value, now);
         this.master.gain.linearRampToValueAtTime(0, now + 1.5);
-        window.setTimeout(() => void ctx.close(), 1600);
+        window.setTimeout(() => void (ctx instanceof AudioContext && ctx.close()), 1600);
         this.ctx = this.master = this.bus = null;
     }
 

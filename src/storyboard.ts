@@ -216,7 +216,7 @@ export function buildStoryboard(input: StoryInput): Scene[] {
             ['Names & facts', 'OpenStreetMap · Wikidata'],
             ['Map', '© OpenStreetMap contributors'],
         ],
-        signature: 'Made by aimuhire.com',
+        signature: 'Made by',
         hold: 7000,
     });
     scenes.push({ kind: 'end', heading: `${plural(n, 'hill')} of ${country}`, sub: 'Make your own count: change the rule and watch the hills change.' });
