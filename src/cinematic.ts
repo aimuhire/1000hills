@@ -151,7 +151,7 @@ export class Cinematic {
                     this.setScrim(true);
                     this.setDim(!!scene.dim);
                     // Whole-country shots stay north-up, as on any familiar map; the outro also flattens.
-                    await this.overview(4000, scene.dim ? 30 : 52);
+                    await this.overview(3000, scene.dim ? 30 : 52);
                     this.title(scene.heading, scene.sub);
                     await this.drift(scene.hold);
                     break;
@@ -264,7 +264,7 @@ export class Cinematic {
                     curve: 1.6,
                     essential: true,
                 }),
-            5500,
+            4000,
         );
         const name = p.name;
         this.caption.innerHTML = '';

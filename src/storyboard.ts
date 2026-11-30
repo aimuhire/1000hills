@@ -43,8 +43,8 @@ const ordinal = (n: number) => {
     const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th';
     return `${fmt(n)}${suffix}`;
 };
-/** Time to read a slide comfortably: its fade-in, ~180 words a minute, and a beat to take it in. */
-export const readingTime = (text: string) => 1500 + text.split(/\s+/).filter(Boolean).length * 330 + 1200;
+/** Time to read a slide comfortably: its fade-in, ~230 words a minute, and a short beat to take it in. */
+export const readingTime = (text: string) => 1000 + text.split(/\s+/).filter(Boolean).length * 260 + 800;
 const describe = (p: HillPeak) =>
     `Summit ${fmt(p.elevation)} m · stands out ${fmt(p.prominence)} m` + (p.outsideBy > 0 ? ' · shared with a neighbour' : '');
 
@@ -58,7 +58,7 @@ export function buildStoryboard(input: StoryInput): Scene[] {
     const visited = new Set<HillPeak>();
     const title = (heading: string, sub: string, hold = 0, dim = false) =>
         scenes.push({ kind: 'title', heading, sub, hold: Math.max(hold, readingTime(`${heading} ${sub}`)), dim });
-    const visit = (hill: HillPeak, detail: string, focus: FocusKind = 'hill', hold = 6000) => {
+    const visit = (hill: HillPeak, detail: string, focus: FocusKind = 'hill', hold = 4500) => {
         if (visited.has(hill)) return;
         visited.add(hill);
         const index = hills.indexOf(hill);
@@ -68,7 +68,7 @@ export function buildStoryboard(input: StoryInput): Scene[] {
 
     // Opening.
     const openingSub = nickname ? `“${nickname}”` : `How many hills does ${country} really have?`;
-    scenes.push({ kind: 'overview', heading: country, sub: openingSub, hold: Math.max(6000, readingTime(`${country} ${openingSub}`)) });
+    scenes.push({ kind: 'overview', heading: country, sub: openingSub, hold: Math.max(4500, readingTime(`${country} ${openingSub}`)) });
     if (claimedCount !== null) {
         title('', claimedCount === n ? `The claim: ${fmt(claimedCount)}. Let’s see what it takes.` : `The claim: ${fmt(claimedCount)}. Tonight we count ${fmt(n)}.`);
     }
@@ -82,7 +82,6 @@ export function buildStoryboard(input: StoryInput): Scene[] {
     title(
         'What makes a hill?',
         'Not its height above the sea, but how much it stands out: how far you would have to walk down from the top before you could climb anything taller. Geographers call this prominence.',
-        9000,
     );
 
     // How the cutoff was chosen, so it doesn’t look arbitrary.
@@ -130,7 +129,7 @@ export function buildStoryboard(input: StoryInput): Scene[] {
     }
 
     // The count.
-    scenes.push({ kind: 'reveal', count: n, duration: Math.min(10_000, Math.max(3000, 2500 + 2500 * Math.log10(n + 1))) });
+    scenes.push({ kind: 'reveal', count: n, duration: Math.min(8000, Math.max(3000, 2000 + 2000 * Math.log10(n + 1))) });
     title(plural(n, 'hill'), '', 3000);
 
     // The giants (or all of them, when there are only a few).
@@ -153,7 +152,7 @@ export function buildStoryboard(input: StoryInput): Scene[] {
         visit(champion, describe(champion));
     }
 
-    if (n >= 10) {
+    if (n >= 10 && !mentions.length) {
         const middle = hills[Math.floor(n / 2)];
         if (!visited.has(middle)) {
             title('Somewhere in the middle', '', 2200);
@@ -163,7 +162,7 @@ export function buildStoryboard(input: StoryInput): Scene[] {
 
     // So close.
     const last = hills[n - 1];
-    const shown = mentions.slice(0, 3);
+    const shown = mentions.slice(0, 2);
     if (shown.length) {
         title(shown.length === 1 ? 'An honorable mention' : 'Honorable mentions', 'So close. Just short of the cut.', 3200);
         for (const m of shown) {
@@ -185,7 +184,7 @@ export function buildStoryboard(input: StoryInput): Scene[] {
                 ? `The lowest of the ${plural(n, 'summit')} · ${fmt(last.elevation)} m · stands out ${fmt(last.prominence)} m`
                 : `Stands out just ${fmt(last.prominence)} m, the smallest of the ${plural(n, 'hill')} · summit ${fmt(last.elevation)} m`,
             'last',
-            9000,
+            6500,
         );
     }
 
@@ -197,7 +196,7 @@ export function buildStoryboard(input: StoryInput): Scene[] {
                 ? `${fmt(n)} hills, if a hill is any summit that stands out at least ${fmt(threshold)} m. That line comes from the number, not the other way round.`
                 : `To count ${fmt(n)}, a hill has to stand out at least ${fmt(threshold)} m.`
             : `…if a hill is any summit that stands out at least ${fmt(threshold)} m.`;
-    scenes.push({ kind: 'overview', heading: plural(n, 'hill'), sub: verdict, hold: Math.max(8000, readingTime(verdict)), dim: true });
+    scenes.push({ kind: 'overview', heading: plural(n, 'hill'), sub: verdict, hold: Math.max(6000, readingTime(verdict)), dim: true });
 
     const atDetail = input.detail ? ` on the “${input.detail.label}” setting` : '';
     title(
