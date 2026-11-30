@@ -33,6 +33,8 @@ export class Cinematic {
     private cancelled = false;
     private paused = false;
     private restarting = false;
+    private atOverview = false;
+    private sway = 1;
     private readonly resumeWaiters = new Set<() => void>();
     private readonly pending = new Set<() => void>();
     private readonly music = new Soundtrack();
@@ -72,7 +74,7 @@ export class Cinematic {
     async play() {
         this.enter();
         try {
-            for (;;) {
+            for (; ;) {
                 let result: EndChoice | void;
                 try {
                     result = await this.script();
@@ -132,6 +134,7 @@ export class Cinematic {
         this.title('', '');
         this.setFocus(null, 'hill');
         this.setDim(false);
+        this.setScrim(false);
         this.music.fade(1, 2);
     }
 
@@ -141,25 +144,27 @@ export class Cinematic {
 
     private async script(): Promise<EndChoice | void> {
         this.setReveal(0);
-        let bearing = -25;
         for (const scene of buildStoryboard(this.input)) {
             switch (scene.kind) {
                 case 'overview':
                     this.title('', '');
+                    this.setScrim(true);
                     this.setDim(!!scene.dim);
-                    // The closing overview settles north-up and flatter so text sits on a calm frame.
-                    await this.overview(scene.dim ? 0 : bearing, 4000, scene.dim ? 30 : 52);
+                    // Whole-country shots stay north-up, as on any familiar map; the outro also flattens.
+                    await this.overview(4000, scene.dim ? 30 : 52);
                     this.title(scene.heading, scene.sub);
-                    await this.orbit(scene.dim ? 6 : 20, scene.hold);
+                    await this.drift(scene.hold);
                     break;
                 case 'title':
+                    this.setScrim(true);
                     this.setDim(!!scene.dim);
                     this.title(scene.heading, scene.sub);
-                    await this.orbit(scene.dim ? scene.hold / 1500 : scene.hold / 400, scene.hold);
+                    await this.hold(scene.hold, scene.hold / 400);
                     break;
                 case 'reveal': {
                     this.title('', '');
-                    const spin = this.orbit(40, scene.duration + 500);
+                    this.setScrim(false);
+                    const spin = this.hold(scene.duration + 500, 40);
                     await this.reveal(scene.count, scene.duration);
                     await spin;
                     this.music.chime(4);
@@ -167,6 +172,7 @@ export class Cinematic {
                 }
                 case 'visit':
                     this.title('', '');
+                    this.setScrim(false);
                     await this.visit(scene.hill, `#${fmt(scene.rank)}`, scene.detail, scene.focus, scene.focus === 'hill' ? 0 : 0.6, scene.hold);
                     break;
                 case 'credits':
@@ -174,16 +180,20 @@ export class Cinematic {
                     this.setDim(true);
                     this.music.fade(0.35, 5);
                     this.showCredits(scene.lines, scene.signature);
-                    await this.orbit(4, scene.hold);
+                    await this.hold(scene.hold, 4);
                     this.credits.hidden = true;
                     break;
                 case 'end':
                     this.title('', '');
                     return this.showEnd(scene.heading, scene.sub);
             }
-            bearing = this.map.getBearing() + 30;
         }
         this.title('', '');
+    }
+
+    /** Darkens the map behind centred text so it stays readable on light terrain. */
+    private setScrim(on: boolean) {
+        this.root.classList.toggle('scrim', on);
     }
 
     private setDim(on: boolean) {
@@ -239,7 +249,10 @@ export class Cinematic {
     private async visit(p: HillPeak, rank: string, detail: string, kind: FocusKind, zoomBoost = 0, hold = 6000) {
         this.setFocus(p, kind);
         this.caption.classList.remove('show');
-        const bearing = this.map.getBearing() + 35;
+        this.atOverview = false;
+        // Approach from alternating sides, then orbit back toward north, so close-ups never end up upside down.
+        this.sway = -this.sway;
+        const bearing = this.sway * 30;
         await this.move(
             (ms) =>
                 this.map.flyTo({
@@ -263,24 +276,37 @@ export class Cinematic {
         this.caption.dataset.kind = kind;
         this.caption.classList.add('show');
         this.music.chime();
-        await this.orbit(25, hold);
+        await this.orbit(-this.sway * 25, hold);
         this.caption.classList.remove('show');
         this.setFocus(null, kind);
     }
 
-    private overview(bearing: number, duration: number, pitch = 52) {
+    private overview(duration: number, pitch = 52) {
         const [w, s, e, n] = this.input.bbox;
+        this.atOverview = true;
         return this.move(
             (ms) =>
                 this.map.fitBounds([w, s, e, n], {
                     padding: { top: 90, bottom: 110, left: 60, right: 60 },
                     pitch,
-                    bearing,
+                    bearing: 0,
                     duration: ms,
                     essential: true,
                 }),
             duration,
         );
+    }
+
+    /** Keeps the camera alive without spinning: a gentle sway either side of north. */
+    private drift(duration: number) {
+        this.sway = -this.sway;
+        const bearing = this.sway * 6;
+        return this.move((ms) => this.map.easeTo({ bearing, duration: ms, easing: easeInOut, essential: true }), duration);
+    }
+
+    /** Holds a shot: sways around north on whole-country views, orbits on close-ups. */
+    private hold(duration: number, degrees: number) {
+        return this.atOverview ? this.drift(duration) : this.orbit(degrees, duration);
     }
 
     private orbit(degrees: number, duration: number) {
@@ -345,7 +371,7 @@ export class Cinematic {
      */
     private async move(start: (ms: number) => void, duration: number) {
         let remaining = duration;
-        for (;;) {
+        for (; ;) {
             this.check();
             if (this.paused) {
                 await this.untilResumed();
@@ -444,6 +470,7 @@ export class Cinematic {
         this.paused = false;
         this.root.classList.remove('paused');
         this.setDim(false);
+        this.setScrim(false);
         this.credits.hidden = true;
         this.endScreen.hidden = true;
         this.root.classList.remove('ending');

@@ -33,7 +33,7 @@ async function fromOverpass([w, s, e, n]: BBox, signal: AbortSignal): Promise<Na
             const res = await fetch(url, {
                 method: 'POST',
                 body: new URLSearchParams({ data: query }),
-                signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+                signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
             });
             if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`);
             const json = (await res.json()) as { elements: { lon: number; lat: number; tags: Record<string, string> }[] };
@@ -52,18 +52,19 @@ async function fromOverpass([w, s, e, n]: BBox, signal: AbortSignal): Promise<Na
     throw lastError;
 }
 
-/** Overpass is flaky, so keep the last good response per area. */
+/** Overpass is flaky, so keep the last good response per area (browser only). */
 async function fromOverpassCached(bbox: BBox, signal: AbortSignal): Promise<NamedPlace[]> {
+    const storage = typeof localStorage === 'undefined' ? null : localStorage;
     const key = `1000hills:osm-peaks:${bbox.map((v) => v.toFixed(2)).join(',')}`;
     try {
-        const cached = JSON.parse(localStorage.getItem(key) ?? 'null') as { at: number; places: NamedPlace[] } | null;
+        const cached = JSON.parse(storage?.getItem(key) ?? 'null') as { at: number; places: NamedPlace[] } | null;
         if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.places;
     } catch {
-        localStorage.removeItem(key);
+        storage?.removeItem(key);
     }
     const places = await fromOverpass(bbox, signal);
     try {
-        localStorage.setItem(key, JSON.stringify({ at: Date.now(), places }));
+        storage?.setItem(key, JSON.stringify({ at: Date.now(), places }));
     } catch {
         // Storage full or disabled; the live result is still usable.
     }
@@ -83,7 +84,7 @@ async function fromWikidata([w, s, e, n]: BBox, signal: AbortSignal): Promise<Na
 }`;
     const res = await fetch(`${WIKIDATA_URL}?${new URLSearchParams({ query, format: 'json' })}`, {
         headers: { Accept: 'application/sparql-results+json' },
-        signal,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
     });
     if (!res.ok) throw new Error(`Wikidata HTTP ${res.status}`);
     const json = (await res.json()) as {
@@ -113,28 +114,34 @@ async function fromWikidata([w, s, e, n]: BBox, signal: AbortSignal): Promise<Na
 const normalize = (name: string) =>
     name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^(mount|mont|mt\.?|umusozi)\s+/, '').trim();
 
-/**
- * Named summits from reference facts, OpenStreetMap and Wikidata. A failing source is skipped,
- * and a name already known from a more reliable source is not repeated from a less reliable one.
- */
-export async function fetchPeakNames(bbox: BBox, signal: AbortSignal, references: ReferencePoint[] = []): Promise<NamedPlace[]> {
-    const [osm, wikidata] = await Promise.allSettled([fromOverpassCached(bbox, signal), fromWikidata(bbox, signal)]);
-    const ordered: NamedPlace[] = [
-        ...references.flatMap((r) =>
-            r.lon !== null && r.lat !== null
-                ? [{ lon: r.lon, lat: r.lat, name: r.name, source: 'reference' as const, elevation: r.elevation }]
-                : [],
-        ),
-        ...(osm.status === 'fulfilled' ? osm.value : []),
-        ...(wikidata.status === 'fulfilled' ? wikidata.value : []),
-    ];
+/** Keeps the first place for each name, so earlier (more reliable) sources win. */
+function dedupe(places: NamedPlace[]): NamedPlace[] {
     const known = new Set<string>();
-    return ordered.filter((p) => {
+    return places.filter((p) => {
         const key = normalize(p.name);
         if (known.has(key)) return false;
         known.add(key);
         return true;
     });
+}
+
+/** Named summits from OpenStreetMap and Wikidata; a failing source is skipped. */
+export async function fetchPeakNames(bbox: BBox, signal: AbortSignal): Promise<NamedPlace[]> {
+    const [osm, wikidata] = await Promise.allSettled([fromOverpassCached(bbox, signal), fromWikidata(bbox, signal)]);
+    return dedupe([
+        ...(osm.status === 'fulfilled' ? osm.value : []),
+        ...(wikidata.status === 'fulfilled' ? wikidata.value : []),
+    ]);
+}
+
+/** Puts reference facts (e.g. the country's published highest point) ahead of gazetteer names. */
+export function withReferences(places: NamedPlace[], references: ReferencePoint[]): NamedPlace[] {
+    const refs = references.flatMap((r) =>
+        r.lon !== null && r.lat !== null
+            ? [{ lon: r.lon, lat: r.lat, name: r.name, source: 'reference' as const, elevation: r.elevation }]
+            : [],
+    );
+    return dedupe([...refs, ...places]);
 }
 
 function distanceKm(aLon: number, aLat: number, bLon: number, bLat: number) {

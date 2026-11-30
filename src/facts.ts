@@ -60,7 +60,7 @@ export async function fetchCountryFacts(iso3: string, signal: AbortSignal): Prom
 } LIMIT 10`;
     const res = await fetch(`${WIKIDATA_URL}?${new URLSearchParams({ query, format: 'json' })}`, {
         headers: { Accept: 'application/sparql-results+json' },
-        signal,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
     });
     if (!res.ok) throw new Error(`Wikidata HTTP ${res.status}`);
     const rows = ((await res.json()) as { results: { bindings: Binding[] } }).results.bindings;

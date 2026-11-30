@@ -78,6 +78,8 @@ input[type='range']:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(31
 
 .credit { margin-top: 6px; padding-top: 10px; border-top: 1px solid #e3e9e5; font-size: 11px; color: #5f7368; }
 .credit a { color: #1f7a4d; font-weight: 600; }
+.maps-link { display: inline-block; margin-top: 6px; color: #1f7a4d; font-weight: 600; text-decoration: none; }
+.maps-link:hover { text-decoration: underline; }
 button { background: #1f7a4d; color: #fff; border: 0; border-radius: 5px; padding: 5px 12px; cursor: pointer; }
 button:disabled { opacity: 0.5; cursor: progress; }
 .muted { color: #5f7368; font-size: 12px; }
@@ -177,8 +179,8 @@ body.cinematic .maplibregl-ctrl-bottom-right { display: none; }
   position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.2s ease;
   background: radial-gradient(ellipse at center, rgba(8, 12, 10, 0.78) 0%, rgba(8, 12, 10, 0.6) 45%, rgba(8, 12, 10, 0.4) 100%);
 }
-#cinema.dim #cinema-scrim { opacity: 1; }
-#cinema.dim #cinema-sub { font-style: normal; color: #e3e9e5; }
+#cinema.dim #cinema-scrim, #cinema.scrim #cinema-scrim { opacity: 1; }
+#cinema.dim #cinema-sub, #cinema.scrim #cinema-sub { font-style: normal; color: #e3e9e5; }
 
 #cinema-credits, #cinema-end {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -229,18 +231,25 @@ body.cinematic .maplibregl-ctrl-bottom-right { display: none; }
 
 #intro {
   position: absolute; inset: 0; z-index: 10; display: grid; place-items: center;
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.75));
+  /* Dark enough everywhere (not just the edges) that white text never lands on light map. */
+  background: radial-gradient(ellipse at center, rgba(8, 12, 10, 0.7), rgba(8, 12, 10, 0.85));
+  backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
 }
 #intro[hidden] { display: none; }
-.intro-card { text-align: center; color: #fff; padding: 24px; max-width: 620px; }
-.intro-kicker { margin: 0 0 8px; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.75; }
+.intro-card { text-align: center; color: #fff; padding: 24px; max-width: 620px; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
+.intro-kicker { margin: 0 0 8px; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.85; }
 #intro-heading { margin: 0 0 10px; font: 400 clamp(34px, 6vw, 64px)/1.1 Georgia, 'Times New Roman', serif; color: #fff; text-transform: none; letter-spacing: 0.02em; }
-#intro-sub { margin: 0 0 28px; font: italic clamp(16px, 2.2vw, 22px)/1.4 Georgia, 'Times New Roman', serif; opacity: 0.9; }
+#intro-sub { margin: 0 0 28px; font: italic clamp(16px, 2.2vw, 22px)/1.4 Georgia, 'Times New Roman', serif; opacity: 0.95; }
 .intro-play { margin: 0 auto; }
 .intro-play strong { font-size: 17px; }
-.link-button { display: block; margin: 18px auto 0; background: none; color: #fff; opacity: 0.75; text-decoration: underline; text-underline-offset: 3px; }
-.link-button:hover { opacity: 1; }
-.intro-credit { margin: 32px 0 0; font-size: 11px; letter-spacing: 0.08em; opacity: 0.55; }
+.link-button {
+  display: block; margin: 16px auto 0; padding: 9px 18px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.35); color: #fff; font-weight: 600;
+  text-shadow: none; transition: background 0.15s;
+}
+.link-button:hover { background: rgba(255, 255, 255, 0.22); }
+.link-button:focus-visible { outline: 3px solid #ffd23f; outline-offset: 3px; }
+.intro-credit { margin: 32px 0 0; font-size: 11px; letter-spacing: 0.08em; opacity: 0.75; }
 
 .sheet-handle { display: none; }
 

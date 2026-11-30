@@ -6,7 +6,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import { chooseZoom, metersPerPixel } from './mercator';
 import { Cinematic, type CinematicInput } from './cinematic';
-import { assignNames, fetchPeakNames } from './names';
+import { assignNames, fetchPeakNames, withReferences } from './names';
+import { loadSnapshot } from './snapshots';
 import { fetchCountryFacts, type CountryFacts } from './facts';
 import { createCountryPicker } from './countryPicker';
 import { enhanceSelect } from './select';
@@ -186,8 +187,14 @@ map.on('load', () => {
             `Prominence: ${p.prominence.toFixed(1)} m<br>Key col: ${p.saddleElevation.toFixed(0)} m<br>` +
             (p.outsideBy > 0 ? `Shared border summit (${p.outsideBy.toFixed(0)} m outside the boundary)<br>` : '') +
             `<span class="muted">${lat.toFixed(5)}, ${lon.toFixed(5)}</span>`;
+        const maps = document.createElement('a');
+        maps.className = 'maps-link';
+        maps.href = `https://www.google.com/maps/search/?${new URLSearchParams({ api: '1', query: `${lat.toFixed(6)},${lon.toFixed(6)}` })}`;
+        maps.target = '_blank';
+        maps.rel = 'noopener noreferrer';
+        maps.textContent = 'Open in Google Maps ↗';
         const content = document.createElement('div');
-        content.append(title, body);
+        content.append(title, body, maps);
         new maplibregl.Popup()
             .setLngLat([lon, lat])
             .setDOMContent(content)
@@ -302,6 +309,8 @@ async function start() {
                 : `Every summit rising at least ${fmt(shared.state.minProminence)} m`;
     }
     await analyze();
+    if (autoplayPending) introStatus.textContent = 'Looking up hill names…';
+    // Lookups have their own timeouts, so this always settles; bundled countries resolve instantly.
     await enrichPromise;
     if (!autoplayPending) return;
     introPlay.disabled = !cinematicInput;
@@ -443,12 +452,18 @@ async function analyze() {
     }
 }
 
-/** Adds reference facts (Wikidata) and summit names (OSM, Wikidata) after the DEM analysis. */
+/** Adds reference facts and summit names: from a bundled snapshot when there is one, otherwise live (Wikidata, OSM). */
 async function enrich(iso: string, bbox: BBox, forPeaks: HillPeak[]) {
     const request = new AbortController();
     enrichRequest = request;
     const stale = () => request.signal.aborted || forPeaks !== peaks;
-    const countryFacts = await fetchCountryFacts(iso, request.signal).catch(() => null);
+    const snapshot = await loadSnapshot(iso).catch(() => null);
+    const [countryFacts, livePlaces] = snapshot
+        ? [snapshot.facts, snapshot.places]
+        : await Promise.all([
+            fetchCountryFacts(iso, request.signal).catch(() => null),
+            fetchPeakNames(bbox, request.signal).catch(() => []),
+        ]);
     if (stale()) return;
     facts = countryFacts;
     if (country) setHeadline(country.name);
@@ -462,10 +477,9 @@ async function enrich(iso: string, bbox: BBox, forPeaks: HillPeak[]) {
         }
         peaks.sort((a, b) => b.prominence - a.prominence);
     }
-    const places = await fetchPeakNames(bbox, request.signal, facts?.highest ? [facts.highest] : []).catch(() => []);
-    if (stale()) return;
+    const places = withReferences(livePlaces, facts?.highest ? [facts.highest] : []);
     const named = assignNames(peaks, places, analysis ? metersPerPixel((bbox[1] + bbox[3]) / 2, analysis.zoom) : 0);
-    setStatus(`${baseStatus} · ${named} summits named (OSM + Wikidata)`);
+    setStatus(`${baseStatus} · ${named} summits named (OSM + Wikidata${snapshot ? ', bundled' : ''})`);
     applyDefinition();
 }
 
@@ -573,6 +587,13 @@ function applyDefinition() {
     if (peaks.length && !selected.length) notices.push('No summit matches this definition.');
     noticeEl.textContent = notices.join(' ');
     noticeEl.hidden = !notices.length;
+    const detail =
+        analysis && country
+            ? {
+                label: budgetSelect.selectedOptions[0]?.textContent ?? 'Detailed',
+                metres: Math.round(metersPerPixel((country.bbox[1] + country.bbox[3]) / 2, analysis.zoom)),
+            }
+            : undefined;
     cinematicInput =
         country && threshold !== null
             ? {
@@ -590,6 +611,7 @@ function applyDefinition() {
                     minElevation: minElev,
                     borderTolerance: borderInput.checked ? borderTolerance : null,
                 },
+                detail,
             }
             : null;
     setHeadline(country?.name ?? countryName(picker.value));
@@ -608,7 +630,8 @@ function applyDefinition() {
                 : `Every summit rising ≥ ${threshold.toFixed(1)} m above its key col`) +
             (maxProm !== null ? `, ≤ ${maxProm} m prominence` : '') +
             (minElev !== null ? `, summit ≥ ${minElev} m` : '') +
-            '.';
+            '.' +
+            (detail ? ` Measured with the “${detail.label}” setting (~${detail.metres} m grid); other settings give a different line.` : '');
 
     const showValue = labelsSelect.value === 'rank-prom';
     const value = (p: HillPeak) => (byHeight ? `${fmt(p.elevation)} m` : `${p.prominence.toFixed(0)} m`);

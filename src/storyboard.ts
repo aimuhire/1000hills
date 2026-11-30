@@ -24,6 +24,8 @@ export interface StoryInput {
         /** Metres outside the border a shared summit may sit, or null when border summits are excluded. */
         borderTolerance: number | null;
     };
+    /** How finely the terrain was sampled; a finer grid finds more small summits and shifts the bar. */
+    detail?: { label: string; metres: number };
 }
 
 export type Scene =
@@ -37,6 +39,12 @@ export type Scene =
 const fmt = (n: number, digits = 0) =>
     n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const plural = (n: number, word: string) => `${fmt(n)} ${n === 1 ? word : `${word}s`}`;
+const ordinal = (n: number) => {
+    const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th';
+    return `${fmt(n)}${suffix}`;
+};
+/** Time to read a slide comfortably: its fade-in, ~180 words a minute, and a beat to take it in. */
+export const readingTime = (text: string) => 1500 + text.split(/\s+/).filter(Boolean).length * 330 + 1200;
 const describe = (p: HillPeak) =>
     `Summit ${fmt(p.elevation)} m · stands out ${fmt(p.prominence)} m` + (p.outsideBy > 0 ? ' · shared with a neighbour' : '');
 
@@ -48,7 +56,8 @@ export function buildStoryboard(input: StoryInput): Scene[] {
     if (!n) return [];
     const scenes: Scene[] = [];
     const visited = new Set<HillPeak>();
-    const title = (heading: string, sub: string, hold = 5000, dim = false) => scenes.push({ kind: 'title', heading, sub, hold, dim });
+    const title = (heading: string, sub: string, hold = 0, dim = false) =>
+        scenes.push({ kind: 'title', heading, sub, hold: Math.max(hold, readingTime(`${heading} ${sub}`)), dim });
     const visit = (hill: HillPeak, detail: string, focus: FocusKind = 'hill', hold = 6000) => {
         if (visited.has(hill)) return;
         visited.add(hill);
@@ -58,12 +67,8 @@ export function buildStoryboard(input: StoryInput): Scene[] {
     };
 
     // Opening.
-    scenes.push({
-        kind: 'overview',
-        heading: country,
-        sub: nickname ? `“${nickname}”` : `How many hills does ${country} really have?`,
-        hold: 6000,
-    });
+    const openingSub = nickname ? `“${nickname}”` : `How many hills does ${country} really have?`;
+    scenes.push({ kind: 'overview', heading: country, sub: openingSub, hold: Math.max(6000, readingTime(`${country} ${openingSub}`)) });
     if (claimedCount !== null) {
         title('', claimedCount === n ? `The claim: ${fmt(claimedCount)}. Let’s see what it takes.` : `The claim: ${fmt(claimedCount)}. Tonight we count ${fmt(n)}.`);
     }
@@ -89,11 +94,13 @@ export function buildStoryboard(input: StoryInput): Scene[] {
         );
     } else if (exact) {
         title(
-            `How we got to ${fmt(n)}`,
-            `We lined up every summit from the most to the least standout and counted down to number ${fmt(n)}. That one stands out ${bar}, so ${bar} became the line.`,
-            9000,
+            `Finding the ${ordinal(n)} hill`,
+            `We ranked every summit by how much it stands out, then counted down to the ${ordinal(n)}. It rises ${bar} above its surroundings.`,
         );
-        title('', `The ${bar} isn’t a magic number: it is simply what ${fmt(n)} hills requires. Ask for more hills and the line drops; ask for fewer and it rises.`, 8000);
+        title(
+            `So ${bar} is the bar`,
+            `Nothing magic about it. It’s just where the ${ordinal(n)} hill happens to sit. More hills means a lower bar; fewer means a higher one.`,
+        );
     } else if (requested !== null) {
         title('Every summit counts', `So the line sits at the smallest one we found: ${bar}.`, 6000);
     } else {
@@ -111,9 +118,15 @@ export function buildStoryboard(input: StoryInput): Scene[] {
                 : 'peaks shared with neighbouring countries count too',
         );
     }
-    if (fineprint.length) {
+    // The bar depends on how finely the terrain was sampled, so say which detail level this is.
+    const detail = input.detail;
+    const detailNote = detail
+        ? `Measured on a ${fmt(detail.metres)} m elevation grid (the “${detail.label}” setting). Finer grids reveal more small summits, so the same count can need a different bar.`
+        : '';
+    if (fineprint.length || detailNote) {
         const sentence = fineprint.join('; ');
-        title('The fine print', `${sentence[0].toUpperCase()}${sentence.slice(1)}.`, 6500);
+        const filtersNote = sentence ? `${sentence[0].toUpperCase()}${sentence.slice(1)}.` : '';
+        title('The fine print', [detailNote, filtersNote].filter(Boolean).join(' '), 6500);
     }
 
     // The count.
@@ -184,19 +197,14 @@ export function buildStoryboard(input: StoryInput): Scene[] {
                 ? `${fmt(n)} hills, if a hill is any summit that stands out at least ${fmt(threshold)} m. That line comes from the number, not the other way round.`
                 : `To count ${fmt(n)}, a hill has to stand out at least ${fmt(threshold)} m.`
             : `…if a hill is any summit that stands out at least ${fmt(threshold)} m.`;
-    scenes.push({ kind: 'overview', heading: plural(n, 'hill'), sub: verdict, hold: 8000, dim: true });
+    scenes.push({ kind: 'overview', heading: plural(n, 'hill'), sub: verdict, hold: Math.max(8000, readingTime(verdict)), dim: true });
 
-    // A wink when the count matches the country's own hill nickname (e.g. “a Thousand Hills”).
-    if (exact && !byHeight && claimedCount === n && nickname) {
-        const phrase = /\b(?:an?\s+)?[\w,]+\s+(?:hills|mountains|peaks|volcanoes)\b/i.exec(nickname)?.[0] ?? plural(n, 'hill');
-        title(`${phrase[0].toUpperCase()}${phrase.slice(1).toLowerCase()}, give or take a definition.`, '', 4500, true);
-    }
-
+    const atDetail = input.detail ? ` on the “${input.detail.label}” setting` : '';
     title(
         'Where would you draw the line?',
         byHeight
-            ? `Here, a summit had to stand out ${bar} to count as its own. Move it, and the hills move with it.`
-            : `Here it was ${bar}. Move it, and the hills move with it.`,
+            ? `Here, a summit had to stand out ${bar}${atDetail} to count as its own. Move it, and the hills move with it.`
+            : `Here it was ${bar}${atDetail}. Move it, and the hills move with it.`,
         7000,
         true,
     );
