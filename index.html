@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hill Counter · hills.aimuhire.com</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#10181a" />
+    <meta name="description"
+        content="Count the hills of any country in 3D, using your own definition of a hill. A just-for-fun project by aimuhire.com." />
+    <link rel="canonical" href="https://hills.aimuhire.com/" />
+    <meta property="og:title" content="Hill Counter" />
+    <meta property="og:description"
+        content="How many hills does a country really have? Pick a definition and count them in 3D." />
+    <meta property="og:url" content="https://hills.aimuhire.com/" />
+    <meta property="og:type" content="website" />
+</head>
+
+<body>
+    <div id="map"></div>
+    <aside id="panel">
+        <h1 id="headline">Hill Counter</h1>
+
+        <section>
+            <span class="field-label" id="country-label">Country</span>
+            <div class="picker" id="country-picker">
+                <button type="button" id="country-button" class="picker-button" aria-haspopup="listbox"
+                    aria-expanded="false" aria-labelledby="country-label country-button">
+                    <span id="country-name">Rwanda</span>
+                    <span id="country-code" class="code">RWA</span>
+                    <svg class="chevron" viewBox="0 0 20 20" aria-hidden="true">
+                        <path d="M5 7.5l5 5 5-5" />
+                    </svg>
+                </button>
+                <div class="picker-pop" id="country-pop" hidden>
+                    <input id="country-search" type="text" placeholder="Search countries or codes…" role="combobox"
+                        aria-controls="country-list" aria-autocomplete="list" aria-expanded="true" autocomplete="off"
+                        spellcheck="false" />
+                    <ul id="country-list" role="listbox" aria-labelledby="country-label"></ul>
+                </div>
+            </div>
+            <div class="row">
+                <select id="budget" title="Elevation data resolution" aria-label="Resolution">
+                    <option value="3000000">Fast</option>
+                    <option value="8000000" selected>Detailed</option>
+                    <option value="16000000">Max detail</option>
+                </select>
+                <button id="analyze">Re-analyze</button>
+            </div>
+            <div id="progress">
+                <div id="progress-bar"></div>
+            </div>
+            <p id="status" class="muted">Pick a country to start.</p>
+        </section>
+
+        <section>
+            <h2>What counts as a hill?</h2>
+            <div class="segmented" role="radiogroup" aria-label="Definition">
+                <label><input type="radio" name="mode" value="target" checked /> Top N</label>
+                <label><input type="radio" name="mode" value="threshold" /> Min prominence</label>
+            </div>
+            <span class="field-label rank-label" id="rank-label">Rank by</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="rank-label">
+                <label><input type="radio" name="rank" value="prominence" checked /> Prominence</label>
+                <label><input type="radio" name="rank" value="elevation" /> Height</label>
+            </div>
+            <p id="rank-hint" class="muted hint" hidden>Tallest summits first. Min prominence decides what counts as a
+                separate summit, so shoulders of a big peak don’t crowd the list.</p>
+            <label id="target-row">Hill count N <input id="target" type="number" min="1" step="1"
+                    value="1000" /></label>
+            <label id="threshold-row" class="slider" hidden>
+                <span class="slider-head">Min prominence <output id="min-prom-out">50 m</output></span>
+                <input id="min-prom" type="range" min="0" max="3" step="0.01" value="1.699" />
+            </label>
+            <label>Max prominence (mountain cutoff, m) <input id="max-prom" type="number" min="0"
+                    placeholder="none" /></label>
+            <label>Min summit elevation (m) <input id="min-elev" type="number" placeholder="none" /></label>
+            <label class="check"><input id="border" type="checkbox" checked /> Include shared border summits</label>
+            <label id="border-row">Max distance outside the border (m)
+                <input id="border-tol" type="number" min="0" max="3000" step="100" value="1000" /></label>
+        </section>
+
+        <section id="result">
+            <div id="count">—</div>
+            <div id="definition" class="muted"></div>
+            <p id="notice" class="notice" hidden></p>
+            <canvas id="chart" height="140"></canvas>
+        </section>
+
+        <section id="facts" hidden>
+            <h2>Reality check</h2>
+            <ul id="facts-list"></ul>
+            <button id="use-claim" class="secondary" hidden></button>
+        </section>
+
+        <section>
+            <h2>Display</h2>
+            <label>Labels
+                <select id="labels">
+                    <option value="rank">Rank (#1…)</option>
+                    <option value="rank-prom" selected>Rank + value</option>
+                    <option value="none">None</option>
+                </select>
+            </label>
+            <label class="slider">
+                <span class="slider-head">3D exaggeration <output id="exag-out">1.5×</output></span>
+                <input id="exag" type="range" min="0" max="4" step="0.1" value="1.5" />
+            </label>
+        </section>
+
+        <footer class="credit">
+            A just-for-fun project by <a href="https://aimuhire.com" target="_blank" rel="noopener">aimuhire.com</a>.
+            Not to be taken literally: the count depends entirely on how you define a hill.
+        </footer>
+    </aside>
+    <div class="cta-bar">
+        <button id="play" class="play-cta" disabled>
+            <span class="play-icon" aria-hidden="true"></span>
+            <span class="play-text"><strong>Watch the cinematic</strong><small id="play-sub">Analyzing…</small></span>
+        </button>
+        <button id="share" class="share-cta" disabled aria-label="Share this cinematic" title="Share this cinematic">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13" />
+            </svg>
+            <span>Share</span>
+        </button>
+    </div>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+    <div id="intro" hidden>
+        <div class="intro-card">
+            <p class="intro-kicker">A cinematic preview</p>
+            <h2 id="intro-heading"></h2>
+            <p id="intro-sub"></p>
+            <button id="intro-play" class="play-cta intro-play" disabled>
+                <span class="play-icon" aria-hidden="true"></span>
+                <span class="play-text"><strong>Play</strong><small id="intro-status">Preparing…</small></span>
+            </button>
+            <button id="intro-skip" class="link-button">Explore the map instead</button>
+            <p class="intro-credit">hills.aimuhire.com · a just-for-fun project by aimuhire.com</p>
+        </div>
+    </div>
+    <div id="cinema" hidden>
+        <div class="letterbox top"></div>
+        <div class="letterbox bottom"><span class="watermark">hills.aimuhire.com</span></div>
+        <div id="cinema-title">
+            <h2 id="cinema-heading"></h2>
+            <p id="cinema-sub"></p>
+        </div>
+        <div id="cinema-counter"></div>
+        <div id="cinema-caption"></div>
+        <div id="cinema-controls">
+            <button id="cinema-share">Share</button>
+            <button id="cinema-mute" aria-pressed="false">Music on</button>
+            <button id="cinema-exit">Exit (Esc)</button>
+        </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+</body>
+
+</html>
