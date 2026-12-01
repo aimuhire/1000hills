@@ -33,6 +33,8 @@ export class Cinematic {
     private cancelled = false;
     private paused = false;
     private restarting = false;
+    /** Fast-forwarding through the intro slides to the count. */
+    private skipping = false;
     private atOverview = false;
     private sway = 1;
     private readonly resumeWaiters = new Set<() => void>();
@@ -45,6 +47,7 @@ export class Cinematic {
     private readonly counter = el('cinema-counter');
     private readonly muteButton = el<HTMLButtonElement>('cinema-mute');
     private readonly exitButton = el<HTMLButtonElement>('cinema-exit');
+    private readonly skipButton = el<HTMLButtonElement>('cinema-skip');
     private readonly pauseButton = el<HTMLButtonElement>('cinema-pause');
     private readonly restartButton = el<HTMLButtonElement>('cinema-restart');
     private readonly credits = el('cinema-credits');
@@ -64,6 +67,7 @@ export class Cinematic {
     private readonly onPause = () => this.togglePause();
     private readonly onRestart = () => this.restart();
     private readonly onExit = () => this.stop();
+    private readonly onSkip = () => this.skipIntro();
 
     constructor(
         private readonly map: MapLibreMap,
@@ -106,6 +110,16 @@ export class Cinematic {
         this.stop();
     }
 
+    /** Ends the current intro slide and jumps straight to the count. */
+    skipIntro() {
+        if (this.skipButton.hidden || this.skipping) return;
+        this.skipButton.hidden = true;
+        if (this.paused) this.togglePause();
+        this.skipping = true;
+        this.map.stop();
+        for (const resolve of [...this.pending]) resolve();
+    }
+
     togglePause() {
         if (!this.endScreen.hidden) return;
         this.paused = !this.paused;
@@ -125,6 +139,7 @@ export class Cinematic {
     private resetRun() {
         this.cancelled = false;
         this.restarting = false;
+        this.skipping = false;
         if (this.paused) this.togglePause();
         this.endScreen.hidden = true;
         this.credits.hidden = true;
@@ -144,7 +159,21 @@ export class Cinematic {
 
     private async script(): Promise<EndChoice | void> {
         this.setReveal(0);
-        for (const scene of buildStoryboard(this.input)) {
+        const scenes = buildStoryboard(this.input);
+        const introEnd = scenes.findIndex((s) => s.kind === 'reveal');
+        this.skipButton.hidden = introEnd <= 0;
+        for (const [i, scene] of scenes.entries()) {
+            if (i === introEnd) {
+                this.skipButton.hidden = true;
+                if (this.skipping) {
+                    this.skipping = false;
+                    this.title('', '');
+                    this.setDim(false);
+                    await this.overview(1500);
+                }
+            } else if (this.skipping) {
+                continue;
+            }
             switch (scene.kind) {
                 case 'overview':
                     this.title('', '');
@@ -373,6 +402,7 @@ export class Cinematic {
         let remaining = duration;
         for (; ;) {
             this.check();
+            if (this.skipping) return;
             if (this.paused) {
                 await this.untilResumed();
                 continue;
@@ -393,7 +423,7 @@ export class Cinematic {
                 start(remaining);
             });
             this.check();
-            if (!this.paused) return;
+            if (!this.paused || this.skipping) return;
             remaining = Math.max(300, remaining - (performance.now() - began));
             await this.untilResumed();
         }
@@ -461,6 +491,7 @@ export class Cinematic {
         this.pauseButton.addEventListener('click', this.onPause);
         this.restartButton.addEventListener('click', this.onRestart);
         this.exitButton.addEventListener('click', this.onExit);
+        this.skipButton.addEventListener('click', this.onSkip);
         window.addEventListener('keydown', this.onKey);
         this.music.start();
     }
@@ -486,6 +517,7 @@ export class Cinematic {
         this.pauseButton.removeEventListener('click', this.onPause);
         this.restartButton.removeEventListener('click', this.onRestart);
         this.exitButton.removeEventListener('click', this.onExit);
+        this.skipButton.removeEventListener('click', this.onSkip);
         window.removeEventListener('keydown', this.onKey);
     }
 }

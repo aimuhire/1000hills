@@ -40,16 +40,48 @@ enhanceSelect(labelsSelect);
 
 const panel = $('panel');
 const sheetHandle = $<HTMLButtonElement>('sheet-handle');
+// Phone bottom sheet: swipe the handle or title down to reveal the map, up for all settings.
+const SHEET_STATES = ['collapsed', 'default', 'expanded'] as const;
+type SheetState = (typeof SHEET_STATES)[number];
+let sheetState: SheetState = 'default';
+function setSheet(state: SheetState) {
+    sheetState = state;
+    panel.classList.toggle('expanded', state === 'expanded');
+    panel.classList.toggle('collapsed', state === 'collapsed');
+    sheetHandle.setAttribute('aria-expanded', String(state === 'expanded'));
+    sheetHandle.setAttribute('aria-label', state === 'expanded' ? 'Collapse settings' : 'Expand settings');
+    if (state !== 'expanded') panel.scrollTop = 0;
+}
+let swipeFrom: number | null = null;
+let swiped = false;
+for (const grip of [sheetHandle, $('headline')]) {
+    grip.addEventListener('pointerdown', (e) => {
+        swipeFrom = e.clientY;
+        swiped = false;
+    });
+}
+window.addEventListener('pointerup', (e) => {
+    if (swipeFrom === null) return;
+    const dy = e.clientY - swipeFrom;
+    swipeFrom = null;
+    if (Math.abs(dy) < 24) return;
+    swiped = true;
+    const i = SHEET_STATES.indexOf(sheetState) + (dy > 0 ? -1 : 1);
+    setSheet(SHEET_STATES[Math.max(0, Math.min(SHEET_STATES.length - 1, i))]);
+});
+window.addEventListener('pointercancel', () => (swipeFrom = null));
 sheetHandle.addEventListener('click', () => {
-    const expanded = panel.classList.toggle('expanded');
-    sheetHandle.setAttribute('aria-expanded', String(expanded));
-    sheetHandle.setAttribute('aria-label', expanded ? 'Collapse settings' : 'Expand settings');
-    if (!expanded) panel.scrollTop = 0;
+    if (swiped) return void (swiped = false);
+    setSheet(sheetState === 'expanded' ? 'default' : 'expanded');
+});
+$('headline').addEventListener('click', () => {
+    if (swiped) return void (swiped = false);
+    if (sheetState === 'collapsed') setSheet('default');
 });
 // Dropdowns need room on phones, so opening one expands the sheet.
 panel.addEventListener('click', (e) => {
-    if (!matchMedia('(max-width: 640px)').matches || panel.classList.contains('expanded')) return;
-    if ((e.target as Element).closest('.picker-button')) sheetHandle.click();
+    if (!matchMedia('(max-width: 640px)').matches || sheetState === 'expanded') return;
+    if ((e.target as Element).closest('.picker-button')) setSheet('expanded');
 });
 const exagInput = $<HTMLInputElement>('exag');
 const exagOut = $('exag-out');
@@ -65,7 +97,8 @@ const useClaimButton = $<HTMLButtonElement>('use-claim');
 
 let peaks: HillPeak[] = [];
 let activeWorker: Worker | null = null;
-let country: { name: string; bbox: BBox } | null = null;
+let country: { name: string; bbox: BBox; view: BBox } | null = null;
+let hillPopup: maplibregl.Popup | null = null;
 let analysis: AnalysisResult | null = null;
 let facts: CountryFacts | null = null;
 let baseStatus = '';
@@ -180,7 +213,7 @@ map.on('load', () => {
 
     map.on('click', 'hills-circle', (e: maplibregl.MapLayerMouseEvent) => {
         const f = e.features?.[0];
-        if (!f) return;
+        if (!f || cinematic) return;
         const p = f.properties as { rank: number; name?: string; elevation: number; prominence: number; saddleElevation: number; outsideBy: number };
         const [lon, lat] = (f.geometry as Point).coordinates;
         const title = document.createElement('strong');
@@ -199,7 +232,8 @@ map.on('load', () => {
         maps.textContent = 'Open in Google Maps ↗';
         const content = document.createElement('div');
         content.append(title, body, maps);
-        new maplibregl.Popup()
+        hillPopup?.remove();
+        hillPopup = new maplibregl.Popup()
             .setLngLat([lon, lat])
             .setDOMContent(content)
             .addTo(map);
@@ -292,6 +326,8 @@ async function shareCinematic() {
 
 async function playCinematic() {
     if (!cinematicInput || cinematic) return;
+    hillPopup?.remove();
+    hillPopup = null;
     cinematic = new Cinematic(map, cinematicInput, () => void shareCinematic());
     playButton.disabled = true;
     try {
@@ -374,6 +410,16 @@ function bboxOf(polygons: Polygons): BBox {
     return b;
 }
 
+/**
+ * Camera framing. Countries crossing the 180° meridian (Alaska's Aleutians, Russia, Fiji) otherwise
+ * span the whole globe; measuring longitudes 0–360 gives their real extent (east may exceed 180).
+ */
+function viewBoundsOf(polygons: Polygons): BBox {
+    const b = bboxOf(polygons);
+    const shifted = bboxOf(polygons.map((poly) => poly.map((ring) => ring.map(([lon, lat]) => [lon < 0 ? lon + 360 : lon, lat]))));
+    return shifted[2] - shifted[0] < b[2] - b[0] ? shifted : b;
+}
+
 function runWorker(request: WorkerRequest): Promise<AnalysisResult> {
     activeWorker?.terminate();
     const worker = new Worker(new URL('./hills.worker.ts', import.meta.url), { type: 'module' });
@@ -429,9 +475,10 @@ async function analyze() {
         if (id !== runId) return;
         const polygons = extractPolygons(fc);
         const bbox = bboxOf(polygons);
+        const view = viewBoundsOf(polygons);
         (map.getSource('country') as GeoJSONSource).setData(fc);
         const narrow = window.innerWidth <= 640;
-        map.fitBounds([bbox[0], bbox[1], bbox[2], bbox[3]], {
+        map.fitBounds([view[0], view[1], view[2], view[3]], {
             padding: narrow
                 ? { top: 20, bottom: window.innerHeight / 2 + 20, left: 20, right: 20 }
                 : { top: 40, bottom: 40, left: 360, right: 40 },
@@ -445,7 +492,7 @@ async function analyze() {
         if (id !== runId) return;
         peaks = result.peaks;
         analysis = result;
-        country = { name, bbox };
+        country = { name, bbox, view };
         const res = metersPerPixel((bbox[1] + bbox[3]) / 2, result.zoom);
         const insideCount = peaks.filter((p) => p.outsideBy === 0).length;
         baseStatus =
@@ -611,7 +658,7 @@ function applyDefinition() {
         country && threshold !== null
             ? {
                 country: country.name,
-                bbox: country.bbox,
+                bbox: country.view,
                 hills: selected,
                 mentions: pool.slice(selected.length, selected.length + 3),
                 threshold,
