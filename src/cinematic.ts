@@ -11,7 +11,7 @@ class Cancelled extends Error { }
 
 type EndChoice = 'replay' | 'explore';
 
-const HILL_LAYERS = ['hills-circle', 'hills-label'];
+const HILL_LAYERS = ['hills-circle', 'hills-hit', 'hills-label'];
 
 const fmt = (n: number, digits = 0) =>
     n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });

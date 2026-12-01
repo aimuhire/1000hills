@@ -195,6 +195,13 @@ map.on('load', () => {
             'circle-stroke-width': 1,
         },
     });
+    // Invisible, generous hit area so the small dots are easy to click or tap.
+    map.addLayer({
+        id: 'hills-hit',
+        type: 'circle',
+        source: 'hills',
+        paint: { 'circle-radius': matchMedia('(pointer: coarse)').matches ? 22 : 14, 'circle-opacity': 0 },
+    });
     map.addLayer({
         id: 'hills-label',
         type: 'symbol',
@@ -211,9 +218,14 @@ map.on('load', () => {
         paint: { 'text-color': '#111', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
     });
 
-    map.on('click', 'hills-circle', (e: maplibregl.MapLayerMouseEvent) => {
-        const f = e.features?.[0];
-        if (!f || cinematic) return;
+    map.on('click', (e: maplibregl.MapMouseEvent) => {
+        if (cinematic) return;
+        // A label belongs to one summit, so it wins; otherwise take the dot nearest the pointer.
+        const label = map.queryRenderedFeatures(e.point, { layers: ['hills-label'] })[0];
+        const hits = label ? [label] : map.queryRenderedFeatures(e.point, { layers: ['hills-hit'] });
+        if (!hits.length) return;
+        const distance = (g: Feature['geometry']) => map.project((g as Point).coordinates as [number, number]).dist(e.point);
+        const f = hits.reduce((a, b) => (distance(b.geometry) < distance(a.geometry) ? b : a));
         const p = f.properties as { rank: number; name?: string; elevation: number; prominence: number; saddleElevation: number; outsideBy: number };
         const [lon, lat] = (f.geometry as Point).coordinates;
         const title = document.createElement('strong');
@@ -238,8 +250,10 @@ map.on('load', () => {
             .setDOMContent(content)
             .addTo(map);
     });
-    map.on('mouseenter', 'hills-circle', () => (map.getCanvas().style.cursor = 'pointer'));
-    map.on('mouseleave', 'hills-circle', () => (map.getCanvas().style.cursor = ''));
+    for (const layer of ['hills-hit', 'hills-label']) {
+        map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
+        map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
+    }
 
     void start();
 });
