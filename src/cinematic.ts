@@ -68,6 +68,11 @@ export class Cinematic {
     private readonly onRestart = () => this.restart();
     private readonly onExit = () => this.stop();
     private readonly onSkip = () => this.skipIntro();
+    // The browser drops the wake lock when the tab is hidden; take it again on return.
+    private readonly onVisibility = () => {
+        if (document.visibilityState === 'visible') void this.keepScreenOn();
+    };
+    private wakeLock: WakeLockSentinel | null = null;
 
     constructor(
         private readonly map: MapLibreMap,
@@ -493,7 +498,20 @@ export class Cinematic {
         this.exitButton.addEventListener('click', this.onExit);
         this.skipButton.addEventListener('click', this.onSkip);
         window.addEventListener('keydown', this.onKey);
+        document.addEventListener('visibilitychange', this.onVisibility);
+        void this.keepScreenOn();
         this.music.start();
+    }
+
+    /** Asks the device not to dim or lock the screen while the cinematic plays (Screen Wake Lock API). */
+    private async keepScreenOn() {
+        if (!('wakeLock' in navigator) || this.wakeLock) return;
+        try {
+            this.wakeLock = await navigator.wakeLock.request('screen');
+            this.wakeLock.addEventListener('release', () => (this.wakeLock = null));
+        } catch {
+            // Refused (e.g. low battery or page hidden); the screen just follows its normal timeout.
+        }
     }
 
     private leave() {
@@ -519,5 +537,8 @@ export class Cinematic {
         this.exitButton.removeEventListener('click', this.onExit);
         this.skipButton.removeEventListener('click', this.onSkip);
         window.removeEventListener('keydown', this.onKey);
+        document.removeEventListener('visibilitychange', this.onVisibility);
+        void this.wakeLock?.release();
+        this.wakeLock = null;
     }
 }
