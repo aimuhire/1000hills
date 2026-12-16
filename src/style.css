@@ -268,6 +268,34 @@ body.cinematic .maplibregl-ctrl-bottom-right { display: none; }
 
 .sheet-handle { display: none; }
 
+.modal {
+  width: min(400px, calc(100vw - 32px)); padding: 22px 22px 18px; border: none; border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35); color: #10181a; font-family: system-ui, sans-serif;
+}
+.modal::backdrop { background: rgba(10, 16, 18, 0.45); }
+.modal-kicker { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #1a73e8; }
+.modal h2 { margin: 0 0 8px; font-size: 20px; text-transform: none; letter-spacing: 0; color: #10181a; }
+.modal p#locate-body { margin: 0 0 18px; font-size: 14px; line-height: 1.45; color: #46524c; }
+.modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.modal-actions button { padding: 10px 16px; border-radius: 999px; font-weight: 600; font-size: 14px; }
+.modal-secondary { background: #eef2f0; color: #10181a; }
+.modal-primary { background: #1f7a4d; color: #fff; }
+
+.maplibregl-ctrl button.locate-button { display: grid; place-items: center; color: #333; }
+.locate-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
+.locate-button[data-state='on'] { color: #1a73e8; }
+.locate-button[data-state='on'] svg circle:first-child { fill: currentColor; }
+.locate-button[data-state='waiting'] svg { animation: locate-wait 1s ease-in-out infinite alternate; }
+@keyframes locate-wait { to { opacity: 0.3; } }
+.user-dot {
+  width: 16px; height: 16px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.4); animation: user-pulse 2s ease-out infinite;
+}
+@keyframes user-pulse {
+  0% { box-shadow: 0 1px 5px rgba(0, 0, 0, 0.4), 0 0 0 0 rgba(26, 115, 232, 0.5); }
+  70%, 100% { box-shadow: 0 1px 5px rgba(0, 0, 0, 0.4), 0 0 0 16px rgba(26, 115, 232, 0); }
+}
+
 @media (max-width: 640px) {
   /* Panel becomes a bottom sheet: compact by default, expandable via the handle. */
   #panel {
@@ -322,4 +350,56 @@ body.cinematic .maplibregl-ctrl-bottom-right { display: none; }
   #cinema-credits dt { text-align: center; margin-top: 10px; }
   #cinema-credits dd { text-align: center; }
   .end-actions button { flex: 1 1 100%; min-height: 46px; }
+}
+
+.maplibregl-ctrl button.theme-button { display: grid; place-items: center; color: #333; }
+.theme-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Dark mode (html.dark is set before first paint by index.html, then by the toggle). */
+::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.5s; animation-timing-function: ease-in-out; }
+html.dark { color-scheme: dark; }
+html.dark body { color: #e4ebe7; background: #0d1311; }
+html.dark #panel { background: rgba(18, 25, 22, 0.95); box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5); }
+html.dark h2, html.dark .field-label, html.dark .segmented label { color: #9fb3a7; }
+html.dark section, html.dark .credit, html.dark #country-search { border-color: #2a3631; }
+html.dark .muted, html.dark .credit, html.dark .picker-list li small, html.dark #country-list li.empty { color: #8fa298; }
+html.dark .picker-button, html.dark .picker-pop, html.dark #country-search { background: #1a2420; color: #e4ebe7; border-color: #33423b; }
+html.dark .picker-list li.active, html.dark #country-list li.active { background: #23342c; }
+html.dark .picker-list li[aria-selected='true'], html.dark #country-list li[aria-selected='true'],
+html.dark .picker-list li[aria-selected='true']::before, html.dark #count, html.dark .credit a, html.dark .maps-link { color: #4fbf86; }
+html.dark .code { background: #26322d; color: #a9bab0; }
+html.dark .chevron { stroke: #8fa298; }
+html.dark .segmented { background: #1f2a25; }
+html.dark .segmented label:has(input:checked) { background: #33423b; color: #fff; }
+html.dark input[type='number'] { background: #1a2420; color: #e4ebe7; border: 1px solid #33423b; border-radius: 6px; }
+html.dark input[type='range'] { background: linear-gradient(to right, #2f9e66 var(--fill), #2f3c36 var(--fill)); }
+html.dark input[type='range']::-webkit-slider-thumb { background: #1a2420; border-color: #4fbf86; }
+html.dark input[type='range']::-moz-range-thumb { background: #1a2420; border-color: #4fbf86; }
+html.dark .slider output { background: #1f3a2c; color: #7fd9a8; }
+html.dark #progress { background: #2a3631; }
+html.dark button.secondary { background: #1f3a2c; color: #7fd9a8; }
+html.dark .notice { background: #3a3014; color: #f3e3b0; }
+html.dark .modal { background: #18211d; color: #e4ebe7; }
+html.dark .modal h2 { color: #fff; }
+html.dark .modal p#locate-body { color: #b5c4bb; }
+html.dark .modal-secondary { background: #2a3631; color: #e4ebe7; }
+html.dark .maplibregl-popup-content { background: #18211d; color: #e4ebe7; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); }
+html.dark .maplibregl-popup-close-button { color: #e4ebe7; }
+html.dark .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: #18211d; }
+html.dark .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: #18211d; }
+html.dark .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: #18211d; }
+html.dark .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: #18211d; }
+html.dark .maplibregl-ctrl-group { background: #1a2420; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.4); }
+html.dark .maplibregl-ctrl-group button + button { border-top-color: #33423b; }
+html.dark .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(0.9); }
+html.dark .maplibregl-ctrl button.locate-button, html.dark .maplibregl-ctrl button.theme-button { color: #e4ebe7; }
+html.dark .maplibregl-ctrl button.locate-button[data-state='on'] { color: #6aa8ff; }
+html.dark .maplibregl-ctrl-attrib, html.dark .maplibregl-ctrl-attrib.maplibregl-compact { background: rgba(18, 25, 22, 0.85); color: #b5c4bb; }
+html.dark .maplibregl-ctrl-attrib a { color: #d5e0da; }
+html.dark .maplibregl-ctrl-attrib-button { filter: invert(0.9); }
+html.dark .maplibregl-ctrl-scale { background: rgba(18, 25, 22, 0.8); color: #d5e0da; border-color: #d5e0da; }
+@media (max-width: 640px) {
+  html.dark #panel { background: #121916; }
+  html.dark .sheet-handle { background: rgba(18, 25, 22, 0.96); }
+  html.dark .sheet-handle span { background: #3c4a43; }
 }

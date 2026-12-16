@@ -8,6 +8,17 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#10181a" />
+    <script>
+        // Apply the theme before first paint to avoid a flash. A manual choice lasts 12 hours; otherwise
+        // go dark when the system asks for it or in the evening/night (19:00–07:00 local time).
+        try {
+            const saved = JSON.parse(localStorage.getItem('1000hills:theme') || 'null');
+            const t = saved && Date.now() - saved.at < 12 * 3600e3 ? saved.theme : null;
+            const hour = new Date().getHours();
+            const night = hour >= 19 || hour < 7;
+            if (t === 'dark' || (!t && (night || matchMedia('(prefers-color-scheme: dark)').matches))) document.documentElement.classList.add('dark');
+        } catch { }
+    </script>
     <meta name="description"
         content="Count the hills of any country in 3D, using your own definition of a hill. A just-for-fun project by @aimateur." />
     <link rel="canonical" href="https://hills.aimuhire.com/" />
@@ -134,6 +145,17 @@
         </button>
     </div>
     <div id="toast" role="status" aria-live="polite" hidden></div>
+    <dialog id="locate-dialog" class="modal" aria-labelledby="locate-heading">
+        <form method="dialog">
+            <p class="modal-kicker">Your location</p>
+            <h2 id="locate-heading"></h2>
+            <p id="locate-body"></p>
+            <div class="modal-actions">
+                <button id="locate-stay" value="stay" class="modal-secondary"></button>
+                <button id="locate-switch" value="switch" class="modal-primary"></button>
+            </div>
+        </form>
+    </dialog>
     <div id="intro" hidden>
         <div class="intro-card">
             <p class="intro-kicker">A cinematic preview</p>

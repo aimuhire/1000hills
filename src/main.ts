@@ -11,7 +11,9 @@ import { loadSnapshot } from './snapshots';
 import { fetchCountryFacts, type CountryFacts } from './facts';
 import { createCountryPicker } from './countryPicker';
 import { enhanceSelect } from './select';
-import { countryName } from './countries';
+import { COUNTRIES, countryName } from './countries';
+import { LocateControl, countryAt } from './locate';
+import { ThemeControl, basemapPaint, currentTheme } from './theme';
 import { decodeState, encodeState, type Resolution, type ShareState } from './share';
 import type { RankBy } from './storyboard';
 import { MAX_BORDER_DISTANCE_M, type AnalysisResult, type BBox, type HillPeak, type Polygons, type WorkerMessage, type WorkerRequest } from './types';
@@ -99,6 +101,8 @@ let peaks: HillPeak[] = [];
 let activeWorker: Worker | null = null;
 let country: { name: string; bbox: BBox; view: BBox } | null = null;
 let hillPopup: maplibregl.Popup | null = null;
+/** The loaded border, as soon as it arrives (before the hills are analysed). */
+let boundary: { iso: string; name: string; polygons: Polygons } | null = null;
 let analysis: AnalysisResult | null = null;
 let facts: CountryFacts | null = null;
 let baseStatus = '';
@@ -131,7 +135,7 @@ const style: StyleSpecification = {
         hillshade: demSource,
     },
     layers: [
-        { id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-saturation': -0.5, 'raster-opacity': 0.85 } },
+        { id: 'osm', type: 'raster', source: 'osm', paint: basemapPaint(currentTheme()).osm },
         {
             id: 'hillshade', type: 'hillshade', source: 'hillshade', paint: {
                 // Anchor the light to the map so shading doesn't swing around as the camera rotates.
@@ -140,7 +144,7 @@ const style: StyleSpecification = {
                 'hillshade-illumination-altitude': 40,
                 'hillshade-method': 'igor',
                 'hillshade-exaggeration': 0.4,
-                'hillshade-shadow-color': '#3d3a33',
+                ...basemapPaint(currentTheme()).hillshade,
             }
         },
     ],
@@ -160,6 +164,8 @@ const map = new maplibregl.Map({
     attributionControl: false,
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+map.addControl(new LocateControl((message) => showToast(message, 4000), (position) => void checkLocationCountry(position)), 'top-right');
+map.addControl(new ThemeControl(() => applyDefinition()), 'top-right');
 map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
 map.addControl(
     new maplibregl.AttributionControl({
@@ -215,7 +221,7 @@ map.on('load', () => {
             // Named summits win label collisions, then more prominent ones.
             'symbol-sort-key': ['case', ['!=', ['get', 'name'], ''], ['-', ['get', 'rank'], 1e6], ['get', 'rank']],
         },
-        paint: { 'text-color': '#111', 'text-halo-color': '#fff', 'text-halo-width': 1.5 },
+        paint: { ...basemapPaint(currentTheme()).label, 'text-halo-width': 1.5 },
     });
 
     map.on('click', (e: maplibregl.MapMouseEvent) => {
@@ -488,6 +494,7 @@ async function analyze() {
         await mapReady;
         if (id !== runId) return;
         const polygons = extractPolygons(fc);
+        boundary = { iso, name, polygons };
         const bbox = bboxOf(polygons);
         const view = viewBoundsOf(polygons);
         (map.getSource('country') as GeoJSONSource).setData(fc);
@@ -745,8 +752,9 @@ function drawChart(candidates: HillPeak[], threshold: number | null, count: numb
     const sx = (v: number) => pad.l + (Math.log10(Math.max(v, 1)) / Math.log10(xMax)) * (w - pad.l - pad.r);
     const sy = (v: number) => h - pad.b - (Math.log10(Math.max(v, 1)) / Math.log10(yMax)) * (h - pad.t - pad.b);
 
-    ctx.strokeStyle = '#c9d4cd';
-    ctx.fillStyle = '#5f7368';
+    const dark = currentTheme() === 'dark';
+    ctx.strokeStyle = dark ? '#34433c' : '#c9d4cd';
+    ctx.fillStyle = dark ? '#9fb3a7' : '#5f7368';
     ctx.font = '10px system-ui';
     for (let d = 1; d <= xMax; d *= 10) {
         ctx.beginPath();
@@ -763,7 +771,7 @@ function drawChart(candidates: HillPeak[], threshold: number | null, count: numb
         ctx.fillText(d >= 1000 ? `${d / 1000}k` : `${d}`, 4, sy(d) + 3);
     }
 
-    ctx.strokeStyle = '#1f7a4d';
+    ctx.strokeStyle = dark ? '#4fbf86' : '#1f7a4d';
     ctx.lineWidth = 2;
     ctx.beginPath();
     const step = Math.max(1, Math.floor(candidates.length / 600));
@@ -782,7 +790,7 @@ function drawChart(candidates: HillPeak[], threshold: number | null, count: numb
         ctx.arc(sx(threshold), sy(count), 4, 0, Math.PI * 2);
         ctx.fill();
     }
-    ctx.fillStyle = '#5f7368';
+    ctx.fillStyle = dark ? '#9fb3a7' : '#5f7368';
     ctx.fillText('hills counted vs. prominence threshold (log–log)', pad.l + 4, pad.t + 10);
 }
 
@@ -825,6 +833,49 @@ document.querySelectorAll<HTMLInputElement>('input[type="range"]').forEach((rang
     range.addEventListener('input', () => syncRangeFill(range));
 });
 window.addEventListener('resize', applyDefinition);
+
+/** Even-odd ray casting over every ring, so lakes and enclaves count as outside. */
+function insidePolygons(lon: number, lat: number, polygons: Polygons): boolean {
+    let inside = false;
+    for (const polygon of polygons)
+        for (const ring of polygon)
+            for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+                const [xi, yi] = ring[i];
+                const [xj, yj] = ring[j];
+                if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+            }
+    return inside;
+}
+
+const locateDialog = $<HTMLDialogElement>('locate-dialog');
+/** When the viewer's location is outside the country on screen, says where they are and offers to switch. */
+async function checkLocationCountry(position: GeolocationPosition) {
+    const { latitude: lat, longitude: lon } = position.coords;
+    const shown = boundary;
+    if (!shown || insidePolygons(lon, lat, shown.polygons)) return;
+    const here = await countryAt(lat, lon);
+    if (boundary !== shown || cinematic) return;
+    const supported = here?.iso3 && here.iso3 !== shown.iso && COUNTRIES.some(([iso3]) => iso3 === here.iso3) ? here.iso3 : null;
+    if (!supported) {
+        showToast(here ? `You’re in ${here.name}, outside ${shown.name}.` : `You’re outside ${shown.name}.`, 4000);
+        return;
+    }
+    $('locate-heading').textContent = `You’re in ${countryName(supported)}`;
+    $('locate-body').textContent = `The map is showing ${shown.name}. Count the hills where you are instead?`;
+    $('locate-stay').textContent = `Stay on ${shown.name}`;
+    $('locate-switch').textContent = `Count ${countryName(supported)}’s hills`;
+    locateDialog.returnValue = '';
+    locateDialog.showModal();
+    locateDialog.addEventListener(
+        'close',
+        () => {
+            if (locateDialog.returnValue !== 'switch') return;
+            picker.set(supported);
+            void analyze();
+        },
+        { once: true },
+    );
+}
 
 // Dev-only handle for scripted capture (scripts/promo); the whole block is dropped from production builds.
 if (import.meta.env.DEV) {
