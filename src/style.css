@@ -78,6 +78,9 @@ input[type='range']:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(31
 
 .credit { margin-top: 6px; padding-top: 10px; border-top: 1px solid #e3e9e5; font-size: 11px; color: #5f7368; }
 .credit a { color: #1f7a4d; font-weight: 600; }
+.repo-link { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; text-decoration: none; }
+.repo-link:hover { text-decoration: underline; }
+.gh-icon { width: 13px; height: 13px; fill: currentColor; }
 .maps-link { display: inline-block; margin-top: 6px; color: #1f7a4d; font-weight: 600; text-decoration: none; }
 .maps-link:hover { text-decoration: underline; }
 button { background: #1f7a4d; color: #fff; border: 0; border-radius: 5px; padding: 5px 12px; cursor: pointer; }
